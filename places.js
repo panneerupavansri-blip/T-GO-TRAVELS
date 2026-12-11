@@ -108,7 +108,8 @@
         li.setAttribute('aria-selected', i === active ? 'true' : 'false');
         li.textContent = label;
         if (i === active) li.classList.add('active');
-        li.addEventListener('mousedown', e => { e.preventDefault(); choose(label); });
+        li.addEventListener('mousedown', e => { e.preventDefault(); });
+        li.addEventListener('click', () => choose(label));
         list.appendChild(li);
       });
       if (active >= 0) input.setAttribute('aria-activedescendant', list.id + '-opt-' + active);
@@ -155,7 +156,7 @@
       else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active]); }
       else if (e.key === 'Escape') { close(); }
     });
-    input.addEventListener('blur', () => setTimeout(close, 120));
+    input.addEventListener('blur', () => setTimeout(close, 180));
   }
 
   window.TGOPlaces = {

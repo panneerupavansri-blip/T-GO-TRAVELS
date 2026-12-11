@@ -228,50 +228,71 @@
     if (!list.length) { box.appendChild(el('p', 'No matching bookings.')); return; }
 
     const wrap = el('div', null, 'tablewrap');
-    const tb = el('table'); tb.style.minWidth = '1100px';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', 'Bookings');
+    const tb = el('table');
+    const cols = ['ID', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'When', 'Trip', 'Return', 'Seats', 'Documents', 'Status', 'Alert', 'Action'];
     const thead = el('thead');
     const head = el('tr');
-    ['ID', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'When', 'Trip', 'Return', 'Seats', 'Documents', 'Status', 'Alert', 'Action']
-      .forEach(h => { const th = el('th', h); th.scope = 'col'; head.appendChild(th); });
+    cols.forEach(h => { const th = el('th', h); th.scope = 'col'; head.appendChild(th); });
     thead.appendChild(head);
     tb.appendChild(thead);
 
     const tbody = el('tbody');
     list.forEach(b => {
       const r = el('tr');
-      [b.id, b.mode === 'rent' ? 'Rent' : 'Self Drive', b.name, b.phone, b.pickup, b.drop,
-       fmtDate(b.date) + ' ' + fmtTime(b.time),
-       b.trip === 'round' ? 'Round trip' : 'One way',
-       b.trip === 'round' ? fmtDate(b.retDate) + ' ' + fmtTime(b.retTime) : '-',
-       b.seats + ' Seater'].forEach(v => r.appendChild(el('td', v)));
+      const cells = [
+        b.id, b.mode === 'rent' ? 'Rent' : 'Self Drive', b.name, b.phone, b.pickup, b.drop,
+        fmtDate(b.date) + ' ' + fmtTime(b.time),
+        b.trip === 'round' ? 'Round trip' : 'One way',
+        b.trip === 'round' ? fmtDate(b.retDate) + ' ' + fmtTime(b.retTime) : '-',
+        b.seats + ' Seater'
+      ];
+      cells.forEach((v, idx) => {
+        const td = el('td', v);
+        td.dataset.label = cols[idx];
+        r.appendChild(td);
+      });
 
       const docs = el('td');
+      docs.dataset.label = 'Documents';
       if (b.docs && b.docs.length) {
+        const box = el('div', null, 'cellvals');
         b.docs.forEach(kind => {
           const x = el('button', DOC_LABEL[kind] || kind, 'sm'); x.type = 'button';
           x.onclick = () => viewDoc(b.id, kind);
-          docs.appendChild(x);
+          box.appendChild(x);
         });
+        docs.appendChild(box);
       } else docs.textContent = '-';
       r.appendChild(docs);
 
-      const st = el('td'); st.appendChild(el('span', STATUS_LABEL[b.status] || b.status, 'pill b-' + b.status)); r.appendChild(st);
+      const st = el('td');
+      st.dataset.label = 'Status';
+      st.appendChild(el('span', STATUS_LABEL[b.status] || b.status, 'pill b-' + b.status));
+      r.appendChild(st);
 
       const alertTd = el('td');
-      alertTd.appendChild(el('span', b.notified ? 'Sent' : 'Pending', 'pill ' + (b.notified ? 'b-confirmed' : 'pending')));
+      alertTd.dataset.label = 'Alert';
+      const alertBox = el('div', null, 'cellvals');
+      alertBox.appendChild(el('span', b.notified ? 'Sent' : 'Pending', 'pill ' + (b.notified ? 'b-confirmed' : 'pending')));
       if (!b.notified) {
-        const rs = el('button', 'Resend', 'sm'); rs.type = 'button'; rs.style.marginLeft = '6px';
+        const rs = el('button', 'Resend', 'sm'); rs.type = 'button';
         rs.onclick = () => resend(b.id);
-        alertTd.appendChild(rs);
+        alertBox.appendChild(rs);
       }
+      alertTd.appendChild(alertBox);
       r.appendChild(alertTd);
 
       const act = el('td', null, 'acts');
-      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; act.appendChild(x); };
+      act.dataset.label = 'Action';
+      const actBox = el('div', null, 'cellvals');
+      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; actBox.appendChild(x); };
       if (b.status === 'confirmed') {
         const w = el('a', 'WhatsApp customer', 'sm wa');
         w.href = customerWaLink(b); w.target = '_blank'; w.rel = 'noopener';
-        act.appendChild(w);
+        actBox.appendChild(w);
       }
       if (b.status !== 'confirmed') mk('Confirm',  'ok', () => setStatus(b.id, 'confirmed'));
       if (b.status !== 'completed') mk('Complete', '',   () => setStatus(b.id, 'completed'));
@@ -280,6 +301,7 @@
         if (armed === b.id) return removeBooking(b.id);
         armed = b.id; render();
       });
+      act.appendChild(actBox);
       r.appendChild(act);
       tbody.appendChild(r);
     });
