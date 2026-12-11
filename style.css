@@ -59,9 +59,10 @@ input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{ou
 .submit{background:linear-gradient(90deg,var(--accent),var(--accent2));color:var(--on-accent);border:0;padding:13px;border-radius:999px;
         font:inherit;font-weight:700;cursor:pointer}
 .submit:hover{filter:brightness(1.05)}
-.tablewrap{overflow-x:auto;margin-top:10px}
+.tablewrap{overflow-x:auto;margin-top:10px;padding-bottom:6px}
 table{border-collapse:collapse;width:100%;min-width:980px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:.92rem}
+.acts{white-space:nowrap;padding-right:14px}
 .file-help{font-size:.78rem;font-weight:400;opacity:.7}
 input[type=file]{padding:8px;font-size:.85rem}
 .thumb{max-width:100%;max-height:110px;border-radius:8px;margin-top:6px;display:none;object-fit:cover}

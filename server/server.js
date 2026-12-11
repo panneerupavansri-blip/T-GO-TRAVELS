@@ -410,7 +410,8 @@ function serveStatic(req, res, pathname) {
   fs.readFile(file, (err, buf) => {
     if (err) return send(res, 404, { ok: false });
     if (path.basename(file) === 'index.html') buf = Buffer.from(buf.toString('utf8').split('{{SITE_URL}}').join(siteUrl(req)));
-    res.writeHead(200, Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-cache' }, SEC_HEADERS));
+    const cache = /\.(png|jpg|svg|ico)$/i.test(file) ? 'public, max-age=86400' : 'no-cache';
+    res.writeHead(200, Object.assign({ 'Content-Type': type, 'Cache-Control': cache }, SEC_HEADERS));
     res.end(req.method === 'HEAD' ? undefined : buf);
   });
 }

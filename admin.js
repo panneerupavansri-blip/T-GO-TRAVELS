@@ -266,7 +266,7 @@
       }
       r.appendChild(alertTd);
 
-      const act = el('td');
+      const act = el('td', null, 'acts');
       const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; act.appendChild(x); };
       if (b.status === 'confirmed') {
         const w = el('a', 'WhatsApp customer', 'sm wa');
