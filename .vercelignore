@@ -1,0 +1,8 @@
+server/
+start-server.bat
+Dockerfile
+render.yaml
+DEPLOY.md
+README.md
+.vscode/
+*.zip

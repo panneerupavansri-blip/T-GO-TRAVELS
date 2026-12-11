@@ -1,0 +1,288 @@
+import crypto from 'node:crypto';
+import { ipAddress, metric, waitUntil } from '@vercel/functions';
+import {
+  ADMIN_FILE,
+  BOOKINGS_PREFIX,
+  FILES_PREFIX,
+  OUTBOX_PREFIX,
+  STATUSES,
+  bookingMessage,
+  buildBooking,
+  checkPw,
+  clean,
+  getEnvConfig,
+  hashPw,
+  publicView,
+  sendWhatsApp,
+  signSession,
+  verifySession
+} from './_lib/booking.mjs';
+import {
+  deletePaths,
+  getBinary,
+  listPrefix,
+  mapConcurrent,
+  putBinary,
+  readJson,
+  writeJson
+} from './_lib/store.mjs';
+
+const SEC_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin'
+};
+
+const hits = new Map();
+function limited(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (hits.get(key) || []).filter(t => now - t < windowMs);
+  arr.push(now);
+  hits.set(key, arr);
+  if (hits.size > 500) {
+    for (const [k, list] of hits) {
+      if (!list.length || now - list[list.length - 1] >= 600000) hits.delete(k);
+    }
+  }
+  return arr.length > max;
+}
+
+function corsHeaders() {
+  const { allowOrigin } = getEnvConfig();
+  return Object.assign(
+    {
+      'Access-Control-Allow-Origin': allowOrigin,
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+    },
+    SEC_HEADERS
+  );
+}
+
+function json(code, obj) {
+  return new Response(JSON.stringify(obj), {
+    status: code,
+    headers: Object.assign({ 'Content-Type': 'application/json' }, corsHeaders())
+  });
+}
+
+async function readBodyJson(request, maxBytes = 20000) {
+  const cl = Number(request.headers.get('content-length') || '0');
+  if (cl > maxBytes) throw Object.assign(new Error('Request too large'), { status: 413 });
+  const text = await request.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) throw Object.assign(new Error('Request too large'), { status: 413 });
+  try {
+    return JSON.parse(text || '{}');
+  } catch (e) {
+    throw Object.assign(new Error('Invalid JSON'), { status: 400 });
+  }
+}
+
+function tokenOf(request) {
+  const m = /^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization') || '');
+  return m ? m[1] : null;
+}
+
+function isLocalReq(request, ip) {
+  if (process.env.VERCEL) return false;
+  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+}
+
+async function tryNotifyBooking(booking) {
+  try {
+    await sendWhatsApp(bookingMessage(booking));
+    booking.notified = true;
+    await writeJson(BOOKINGS_PREFIX + booking.id + '.json', booking);
+    await deletePaths(OUTBOX_PREFIX + booking.id + '.json');
+    metric('alerts.sent', 1, { outcome: 'success' });
+  } catch (e) {
+    console.error('Alert delivery deferred to outbox for ' + booking.id + ':', e.message);
+    await writeJson(OUTBOX_PREFIX + booking.id + '.json', { id: booking.id, queuedAt: new Date().toISOString() });
+    metric('alerts.sent', 1, { outcome: 'deferred' });
+  }
+}
+
+async function handle(request) {
+  const url = new URL(request.url);
+  const p = url.searchParams.get('__path') || url.pathname;
+  const method = request.method.toUpperCase();
+  const ip = ipAddress(request) || request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
+  const { provider, setupCode } = getEnvConfig();
+
+  if (method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders() });
+  }
+
+  if ((method === 'GET' || method === 'HEAD') && p === '/health') {
+    if (method === 'HEAD') return new Response(null, { status: 200, headers: SEC_HEADERS });
+    return json(200, { ok: true, provider });
+  }
+
+  /* ---- public: create a booking ---- */
+  if (method === 'POST' && p === '/api/bookings') {
+    const startedAt = performance.now();
+    let outcome = 'success';
+    try {
+      if (limited('book:' + ip, 15, 60000)) {
+        outcome = 'rate_limited';
+        return json(429, { ok: false, error: 'Too many requests. Please try again in a minute.' });
+      }
+      const payload = await readBodyJson(request, 4.4 * 1024 * 1024);
+      const existingBlobs = await listPrefix(BOOKINGS_PREFIX);
+      const existingIds = new Set(
+        existingBlobs.map(b => b.pathname.slice(BOOKINGS_PREFIX.length).replace(/\.json$/, ''))
+      );
+      const r = buildBooking(payload, existingIds);
+      if (r.error) {
+        outcome = 'validation_error';
+        return json(400, { ok: false, error: r.error });
+      }
+
+      await Promise.all(
+        Object.keys(r.files).map(kind =>
+          putBinary(FILES_PREFIX + r.booking.docs[kind].file, r.files[kind].buf, r.files[kind].mime)
+        )
+      );
+      await writeJson(BOOKINGS_PREFIX + r.booking.id + '.json', r.booking);
+      await tryNotifyBooking(r.booking);
+      return json(200, { ok: true, id: r.booking.id });
+    } catch (e) {
+      outcome = 'error';
+      throw e;
+    } finally {
+      metric('bookings.created', 1, { outcome });
+      metric('bookings.duration_ms', performance.now() - startedAt, { outcome });
+    }
+  }
+
+  /* ---- admin: status / setup / login ---- */
+  if (method === 'GET' && p === '/api/admin/status') {
+    const admin = await readJson(ADMIN_FILE, null);
+    return json(200, { setup: !!admin, needsCode: !!setupCode, local: isLocalReq(request, ip) });
+  }
+
+  if (method === 'POST' && p === '/api/admin/setup') {
+    if (limited('setup:' + ip, 10, 600000)) return json(429, { ok: false, error: 'Too many attempts.' });
+    const existing = await readJson(ADMIN_FILE, null);
+    if (existing) return json(403, { ok: false, error: 'An admin account already exists.' });
+    const d = await readBodyJson(request);
+    if (setupCode ? d.code !== setupCode : !isLocalReq(request, ip)) {
+      return json(403, {
+        ok: false,
+        error: setupCode ? 'Wrong setup code.' : 'The admin account can only be created on the server computer.'
+      });
+    }
+    const phone = clean(d.phone, 10);
+    const password = String(d.password || '');
+    if (!/^\d{10}$/.test(phone)) return json(400, { ok: false, error: 'Please enter a 10 digit mobile number.' });
+    if (password.length < 8) return json(400, { ok: false, error: 'Password must be at least 8 characters.' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    const admin = { phone, salt, hash: hashPw(password, salt), sessionEpoch: 1 };
+    await writeJson(ADMIN_FILE, admin);
+    return json(200, { ok: true, token: signSession(admin) });
+  }
+
+  if (method === 'POST' && p === '/api/admin/login') {
+    if (limited('login:' + ip, 8, 300000)) {
+      return json(429, { ok: false, error: 'Too many attempts. Please wait a few minutes.' });
+    }
+    const d = await readBodyJson(request);
+    const admin = await readJson(ADMIN_FILE, null);
+    if (!admin || clean(d.phone, 10) !== admin.phone || !checkPw(String(d.password || ''), admin)) {
+      return json(401, { ok: false, error: 'Wrong mobile number or password.' });
+    }
+    return json(200, { ok: true, token: signSession(admin) });
+  }
+
+  /* ---- everything below needs the admin token ---- */
+  if (p.startsWith('/api/admin/')) {
+    const admin = await readJson(ADMIN_FILE, null);
+    if (!verifySession(tokenOf(request), admin)) {
+      return json(401, { ok: false, error: 'Please log in.' });
+    }
+
+    if (method === 'POST' && p === '/api/admin/logout') {
+      admin.sessionEpoch = (admin.sessionEpoch || 1) + 1;
+      await writeJson(ADMIN_FILE, admin);
+      return json(200, { ok: true });
+    }
+
+    if (method === 'GET' && p === '/api/admin/bookings') {
+      const blobs = await listPrefix(BOOKINGS_PREFIX);
+      const loaded = await mapConcurrent(blobs, 10, b => readJson(b.pathname, null));
+      const list = loaded
+        .filter(Boolean)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .map(publicView);
+      return json(200, { ok: true, bookings: list });
+    }
+
+    let m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})$/.exec(p);
+    if (m && method === 'PATCH') {
+      const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
+      const d = await readBodyJson(request);
+      if (!b) return json(404, { ok: false, error: 'Booking not found.' });
+      if (!STATUSES.includes(d.status)) return json(400, { ok: false, error: 'Invalid status.' });
+      b.status = d.status;
+      await writeJson(BOOKINGS_PREFIX + b.id + '.json', b);
+      return json(200, { ok: true });
+    }
+
+    if (m && method === 'DELETE') {
+      const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
+      if (!b) return json(404, { ok: false, error: 'Booking not found.' });
+      const toDelete = [BOOKINGS_PREFIX + b.id + '.json', OUTBOX_PREFIX + b.id + '.json'];
+      Object.keys(b.docs || {}).forEach(k => {
+        if (b.docs[k] && b.docs[k].file) toDelete.push(FILES_PREFIX + b.docs[k].file);
+      });
+      await deletePaths(toDelete);
+      return json(200, { ok: true });
+    }
+
+    m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/resend$/.exec(p);
+    if (m && method === 'POST') {
+      const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
+      if (!b) return json(404, { ok: false, error: 'Booking not found.' });
+      const work = tryNotifyBooking(b);
+      if (process.env.VERCEL) waitUntil(work);
+      else await work;
+      return json(200, { ok: true });
+    }
+
+    m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/files\/(aadhaar|licence|photo)$/.exec(p);
+    if (m && method === 'GET') {
+      const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
+      const doc = b && b.docs && b.docs[m[2]];
+      if (!doc) return json(404, { ok: false, error: 'File not found.' });
+      const file = await getBinary(FILES_PREFIX + doc.file);
+      if (!file) return json(404, { ok: false, error: 'File not found.' });
+      return new Response(file.stream, {
+        status: 200,
+        headers: Object.assign(
+          { 'Content-Type': doc.mime || file.contentType, 'Cache-Control': 'no-store' },
+          corsHeaders()
+        )
+      });
+    }
+
+    return json(404, { ok: false });
+  }
+
+  return json(404, { ok: false });
+}
+
+async function safeHandle(request) {
+  try {
+    return await handle(request);
+  } catch (e) {
+    if (!e.status) console.error('API error:', e);
+    return json(e.status || 500, { ok: false, error: e.status ? e.message : 'Server error' });
+  }
+}
+
+export const GET = safeHandle;
+export const HEAD = safeHandle;
+export const POST = safeHandle;
+export const PATCH = safeHandle;
+export const DELETE = safeHandle;
+export const OPTIONS = safeHandle;

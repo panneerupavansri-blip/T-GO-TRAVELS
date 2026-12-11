@@ -308,23 +308,29 @@
 
         let res, data = {};
         try {
+          const payload = JSON.stringify({
+            mode, seats, trip, name, phone, date, time,
+            retDate: trip === 'round' ? retDate : null,
+            retTime: trip === 'round' ? retTime : null,
+            pickup: $('bPickup').value, drop: $('bDrop').value,
+            consent: mode === 'self' ? $('bConsent').checked : true,
+            aadhaarDoc, licenceDoc, photo
+          });
+          if (payload.length > 4.2 * 1024 * 1024) {
+            msg.textContent = 'Uploaded files are too large together. Please use smaller images or PDFs.';
+            return;
+          }
           res = await fetch(window.TGO_CONFIG.url('/api/bookings'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              mode, seats, trip, name, phone, date, time,
-              retDate: trip === 'round' ? retDate : null,
-              retTime: trip === 'round' ? retTime : null,
-              pickup: $('bPickup').value, drop: $('bDrop').value,
-              consent: mode === 'self' ? $('bConsent').checked : true,
-              aadhaarDoc, licenceDoc, photo
-            })
+            body: payload
           });
           data = await res.json().catch(() => ({}));
         } catch (netErr) {
           msg.textContent = 'Could not reach the booking server. Please try again in a moment.';
           return;
         }
+        if (res.status === 413) { msg.textContent = 'Uploaded files are too large together. Please use smaller images or PDFs.'; return; }
         if (!res.ok || !data.ok) { msg.textContent = data.error || 'Booking failed. Please try again.'; return; }
         const bookingId = data.id;
 

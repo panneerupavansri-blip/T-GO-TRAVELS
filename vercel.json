@@ -1,0 +1,40 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "node scripts/build-public.js",
+  "outputDirectory": "public",
+  "functions": {
+    "api/jobs/retry-alerts.mjs": {
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ]
+    }
+  },
+  "schedules": {
+    "retry-alerts": {
+      "schedule": "*/15 * * * *",
+      "function": "api/jobs/retry-alerts",
+      "timezone": "Asia/Kolkata"
+    }
+  },
+  "rewrites": [
+    { "source": "/health", "destination": "/api/index?__path=/health" },
+    { "source": "/api/bookings", "destination": "/api/index?__path=/api/bookings" },
+    { "source": "/api/admin/:path*", "destination": "/api/index?__path=/api/admin/:path*" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(png|jpg|svg|ico)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400" }
+      ]
+    }
+  ]
+}
