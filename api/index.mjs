@@ -26,6 +26,7 @@ import {
   readJson,
   writeJson
 } from './_lib/store.mjs';
+import { searchIndiaPlaces } from './_lib/places.mjs';
 
 const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -116,6 +117,22 @@ async function handle(request) {
   if ((method === 'GET' || method === 'HEAD') && p === '/health') {
     if (method === 'HEAD') return new Response(null, { status: 200, headers: SEC_HEADERS });
     return json(200, { ok: true, provider });
+  }
+
+  /* ---- public: place autocomplete (AP/Telangana villages + all India) ---- */
+  if (method === 'GET' && p === '/api/places') {
+    if (limited('places:' + ip, 60, 60000)) {
+      return json(429, { ok: false, error: 'Too many searches. Please wait a moment.' });
+    }
+    const q = (url.searchParams.get('q') || '').trim();
+    const places = await searchIndiaPlaces(q);
+    return new Response(JSON.stringify({ ok: true, places }), {
+      status: 200,
+      headers: Object.assign(
+        { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' },
+        corsHeaders()
+      )
+    });
   }
 
   /* ---- public: create a booking ---- */

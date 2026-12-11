@@ -1,11 +1,34 @@
 /* India location picker (pickup / drop).
-   - Built-in list of major places (works offline)
-   - When online, Photon (OpenStreetMap) suggests any place in India
-   The user must pick a place from the list; typed text alone is not accepted. */
+   - Built-in offline directory (with broad Andhra Pradesh & Telangana town/mandal coverage)
+   - When online, searches OpenStreetMap (Nominatim + Photon) & India Post for villages, mandals, PIN codes & cities
+   The user picks a place from the list (including an optional custom village/area fallback if unmapped). */
 (function () {
   const BY_STATE = {
-    'Andhra Pradesh': ['Visakhapatnam (Vizag)','Vijayawada','Guntur','Tirupati','Nellore','Kurnool','Rajahmundry','Kakinada','Anantapur','Kadapa','Amaravati','Eluru','Ongole','Srikakulam','Vizianagaram','Machilipatnam','Chittoor','Tuni','Anakapalli','Bhimavaram','Tadepalligudem','Proddatur','Puttaparthi'],
-    'Telangana': ['Hyderabad','Secunderabad','Warangal','Nizamabad','Karimnagar','Khammam','Mahbubnagar','Nalgonda','Adilabad','Siddipet','Ramagundam'],
+    'Andhra Pradesh': [
+      'Visakhapatnam (Vizag)','Vijayawada','Guntur','Tirupati','Nellore','Kurnool','Rajahmundry (Rajamahendravaram)','Kakinada',
+      'Anantapur','Kadapa (YSR Kadapa)','Amaravati','Eluru','Ongole','Srikakulam','Vizianagaram','Machilipatnam','Chittoor',
+      'Anakapalli','Bheemunipatnam','Narsipatnam','Yelamanchili','Chodavaram','Paderu','Araku Valley','Chintapalli','Rampachodavaram',
+      'Bobbili','Parvathipuram','Salur','Cheepurupalli','Gajapathinagaram','Palasa','Tekkali','Amadalavalasa','Rajam','Ichchapuram','Narasannapeta',
+      'Amalapuram','Mandapeta','Peddapuram','Pithapuram','Samalkot','Tuni','Ramachandrapuram','Razole','Mummidivaram','Kothapeta',
+      'Jangareddygudem','Nuzvid','Chintalapudi','Bhimavaram','Tadepalligudem','Tanuku','Palakollu','Narasapuram','Kovvur','Nidadavole',
+      'Gudivada','Jaggaiahpet','Nandigama','Tiruvuru','Mylavaram','Vuyyuru','Gannavaram','Tenali','Mangalagiri','Tadepalle','Ponnur','Repalle',
+      'Bapatla','Chirala','Chilakaluripet','Narasaraopet','Sattenapalle','Vinukonda','Piduguralla','Macherla','Markapur','Kandukur','Kanigiri','Podili','Addanki','Parchur',
+      'Kavali','Gudur','Sullurpeta','Venkatagiri','Atmakur','Naidupeta','Srikalahasti','Renigunta','Chandragiri','Puttur','Nagari',
+      'Madanapalle','Palamaner','Kuppam','Punganur','Rayachoti','Proddatur','Jammalamadugu','Pulivendula','Rajampet','Badvel','Mydukur',
+      'Nandyal','Adoni','Yemmiganur','Dhone','Allagadda','Nandikotkur','Hindupur','Dharmavaram','Tadipatri','Guntakal','Kadiri','Rayadurg','Kalyandurg','Penukonda','Puttaparthi','Gooty'
+    ],
+    'Telangana': [
+      'Hyderabad','Secunderabad','Shamshabad','Shadnagar','Ibrahimpatnam','Maheshwaram','Chevella','Medchal','Kompally','Ghatkesar','Uppal','LB Nagar','Kukatpally','Gachibowli','Patancheru',
+      'Warangal','Hanamkonda','Kazipet','Narsampet','Parkal','Jangaon','Station Ghanpur','Mahabubabad','Thorrur','Dornakal','Bhupalpally','Mulugu','Eturnagaram',
+      'Nizamabad','Bodhan','Armoor','Kamareddy','Banswada','Yellareddy','Karimnagar','Huzurabad','Jammikunta','Jagtial','Korutla','Metpally',
+      'Peddapalli','Ramagundam','Godavarikhani','Manthani','Sircilla','Vemulawada',
+      'Khammam','Madhira','Wyra','Sathupalli','Kothagudem','Bhadrachalam','Yellandu','Manuguru','Palvancha',
+      'Nalgonda','Miryalaguda','Devarakonda','Nakrekal','Haliya','Suryapet','Kodad','Huzurnagar',
+      'Bhongir (Bhuvanagiri)','Choutuppal','Alair','Yadagirigutta','Bibinagar',
+      'Mahbubnagar','Jadcherla','Narayanpet','Makthal','Wanaparthy','Gadwal (Jogulamba Gadwal)','Alampur','Nagarkurnool','Kalwakurthy','Achampet','Kollapur',
+      'Adilabad','Mancherial','Bellampalli','Mandamarri','Chennur','Nirmal','Bhainsa','Khanapur','Asifabad','Kagaznagar',
+      'Siddipet','Gajwel','Dubbak','Husnabad','Medak','Narsapur','Toopran','Sangareddy','Zaheerabad','Sadashivpet','Narayankhed','Vikarabad','Tandur','Parigi','Kodangal'
+    ],
     'Karnataka': ['Bengaluru (Bangalore)','Mysuru (Mysore)','Mangaluru (Mangalore)','Hubballi','Belagavi','Kalaburagi','Ballari','Davanagere','Shivamogga','Udupi','Hassan','Tumakuru','Hosapete','Madikeri','Chikkamagaluru'],
     'Tamil Nadu': ['Chennai','Coimbatore','Madurai','Tiruchirappalli (Trichy)','Salem','Tirunelveli','Erode','Vellore','Thoothukudi','Thanjavur','Kanyakumari','Udhagamandalam (Ooty)','Hosur','Tiruppur','Kodaikanal','Rameswaram'],
     'Kerala': ['Thiruvananthapuram (Trivandrum)','Kochi (Cochin)','Kozhikode','Thrissur','Kollam','Kannur','Alappuzha','Palakkad','Kottayam','Munnar','Wayanad'],
@@ -58,21 +81,32 @@
 
   function labelOf(p) {
     const out = [];
-    [p.name || p.street, p.district || p.county || p.city, p.state].forEach(x => {
+    [p.name || p.street, p.locality || p.suburb, p.district || p.county || p.city, p.state].forEach(x => {
       if (x && !out.includes(x)) out.push(x);
     });
     return out.join(', ');
   }
 
   async function onlineSearch(q, signal) {
+    if (window.TGO_CONFIG && location.protocol !== 'file:') {
+      try {
+        const res = await fetch(window.TGO_CONFIG.url('/api/places?q=' + encodeURIComponent(q)), { signal });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.places)) return data.places;
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+      }
+    }
     const url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q) +
-                '&limit=8&lang=en&bbox=' + INDIA_BBOX;
+                '&limit=10&lang=en&lat=16.8&lon=79.5&bbox=' + INDIA_BBOX;
     const res = await fetch(url, { signal });
     if (!res.ok) throw new Error('search failed');
     const data = await res.json();
     return (data.features || [])
       .map(f => f.properties || {})
-      .filter(p => p.countrycode === 'IN')
+      .filter(p => !p.countrycode || p.countrycode === 'IN')
       .map(labelOf)
       .filter(Boolean);
   }
@@ -101,7 +135,9 @@
         input.removeAttribute('aria-activedescendant');
         return;
       }
-      items.forEach((label, i) => {
+      items.forEach((entry, i) => {
+        const value = typeof entry === 'string' ? entry : entry.value;
+        const label = typeof entry === 'string' ? entry : entry.label;
         const li = document.createElement('li');
         li.id = list.id + '-opt-' + i;
         li.setAttribute('role', 'option');
@@ -109,7 +145,7 @@
         li.textContent = label;
         if (i === active) li.classList.add('active');
         li.addEventListener('mousedown', e => { e.preventDefault(); });
-        li.addEventListener('click', () => choose(label));
+        li.addEventListener('click', () => choose(value));
         list.appendChild(li);
       });
       if (active >= 0) input.setAttribute('aria-activedescendant', list.id + '-opt-' + active);
@@ -121,7 +157,7 @@
       const seen = new Set(a.map(x => x.toLowerCase()));
       const out = a.slice();
       b.forEach(x => { if (!seen.has(x.toLowerCase())) { seen.add(x.toLowerCase()); out.push(x); } });
-      return out.slice(0, 8);
+      return out.slice(0, 12);
     }
 
     input.addEventListener('input', () => {
@@ -131,21 +167,24 @@
       if (q.length < 2) { items = []; close(); return; }
 
       items = localSearch(q); active = -1;
-      render(items.length ? '' : 'Searching...');
+      render(items.length ? '' : 'Searching villages & towns...');
 
       const mine = ++seq;
       timer = setTimeout(async () => {
         ctrl = new AbortController();
-        const to = setTimeout(() => ctrl.abort(), 4000);
+        const to = setTimeout(() => ctrl.abort(), 4500);
         try {
           const online = await onlineSearch(q, ctrl.signal);
           if (mine !== seq) return;
-          items = merge(items, online);
+          items = merge(online, items);
         } catch (e) { /* offline / blocked: local list only */ }
         finally { clearTimeout(to); }
         if (mine !== seq) return;
         if (document.activeElement !== input) { close(); return; }     // user already moved on: do not pop the list open
-        render(items.length ? '' : 'No location found. Try a different name.');
+        if (q.length >= 3 && items.length < 3 && !items.some(x => (typeof x === 'string' ? x : x.value).toLowerCase() === q.toLowerCase())) {
+          items = items.concat([{ value: q, label: 'Use "' + q + '" (custom village / area)' }]);
+        }
+        render(items.length ? '' : 'No location found. Try a different name or PIN code.');
       }, 320);
     });
 
@@ -153,7 +192,11 @@
       if (e.isComposing || !list.classList.contains('open') || !items.length) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; render(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); }
-      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active]); }
+      else if (e.key === 'Enter' && active >= 0) {
+        e.preventDefault();
+        const item = items[active];
+        choose(typeof item === 'string' ? item : item.value);
+      }
       else if (e.key === 'Escape') { close(); }
     });
     input.addEventListener('blur', () => setTimeout(close, 180));

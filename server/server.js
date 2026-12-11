@@ -428,6 +428,19 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, provider: PROVIDER });
   }
 
+  /* ---- public: place autocomplete (AP/Telangana villages + all India) ---- */
+  if (req.method === 'GET' && p === '/api/places') {
+    if (limited('places:' + ip, 60, 60000)) return send(res, 429, { ok: false, error: 'Too many searches.' });
+    const { searchIndiaPlaces } = await import('../api/_lib/places.mjs');
+    const places = await searchIndiaPlaces(url.searchParams.get('q') || '');
+    res.writeHead(200, Object.assign({
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=3600',
+      'Access-Control-Allow-Origin': ALLOW_ORIGIN
+    }, SEC_HEADERS));
+    return res.end(JSON.stringify({ ok: true, places }));
+  }
+
   /* ---- public: create a booking ---- */
   if (req.method === 'POST' && p === '/api/bookings') {
     if (limited('book:' + ip, 15, 60000)) return send(res, 429, { ok: false, error: 'Too many requests. Please try again in a minute.' });
