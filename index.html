@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>T-GO Travels | Car Rental &amp; Self Drive - Book a Car Online</title>
+<meta name="description" content="T-GO Travels: book a 5 or 7 seater car on rent or self drive. One way or round trip, simple online booking.">
+<meta name="theme-color" content="#0c1024">
+<link rel="canonical" href="{{SITE_URL}}/">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="T-GO Travels">
+<meta property="og:title" content="T-GO Travels | Car Rental &amp; Self Drive">
+<meta property="og:description" content="Book a 5 or 7 seater car on rent or self drive. One way or round trip.">
+<meta property="og:url" content="{{SITE_URL}}/">
+<meta property="og:image" content="{{SITE_URL}}/logo.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"AutoRental","name":"T-GO Travels","alternateName":"T-GO",
+ "url":"{{SITE_URL}}/","image":"{{SITE_URL}}/logo.png","slogan":"Your Ride. Our Responsibility.",
+ "description":"Car rental and self drive booking: 5 and 7 seater cars, one way and round trips.","areaServed":"IN"}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="home">
+
+<header>
+  <img id="logoSlot" alt="" aria-hidden="true">
+  <div class="right">
+    <nav id="mainNav">
+      <a href="#home" data-view="home">Home</a>
+      <a href="#services" data-view="services" class="nav-cta">Services</a>
+      <a href="#admin" data-view="admin" id="navAdmin" style="display:none">Admin</a>
+    </nav>
+    <div class="auth">
+      <button class="btn-logout" id="logoutBtn" type="button" style="display:none">Logout</button>
+    </div>
+  </div>
+</header>
+
+<div id="splash"></div>
+<img id="logo" src="logo.png" alt="T-GO – Your Ride. Our Responsibility.">
+
+<main>
+
+  <!-- ================= HOME ================= -->
+  <section id="view-home" class="view">
+    <div class="hero">
+      <h1>Book a Car with <span>T-GO</span></h1>
+      <a class="cta" href="#services">Book a Car</a>
+
+      <div class="scene" aria-hidden="true">
+        <div class="stars"></div>
+        <div class="skyline"></div>
+        <div class="streaks"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="car">
+          <svg class="carsvg" viewBox="0 0 640 230" xmlns="http://www.w3.org/2000/svg" focusable="false">
+            <defs>
+              <linearGradient id="gBody" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ff6a73"/><stop offset=".35" stop-color="#e11d2e"/><stop offset="1" stop-color="#7d0c1c"/>
+              </linearGradient>
+              <linearGradient id="gGlass" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2b4f96"/><stop offset="1" stop-color="#050b22"/>
+              </linearGradient>
+              <radialGradient id="gRim" cx=".4" cy=".35" r=".8">
+                <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#8d99b8"/>
+              </radialGradient>
+              <linearGradient id="gBeam" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#fff3cf" stop-opacity=".7"/><stop offset="1" stop-color="#fff3cf" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="gGlow" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ffb400" stop-opacity=".55"/><stop offset="1" stop-color="#ffb400" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+
+            <ellipse cx="320" cy="214" rx="300" ry="9" fill="#000" opacity=".5"/>
+            <rect x="40" y="196" width="570" height="22" rx="11" fill="url(#gGlow)"/>
+            <polygon class="beam" points="600,148 950,92 950,214 600,160" fill="url(#gBeam)"/>
+
+            <g class="carbody">
+              <!-- rear wing -->
+              <path d="M34 150 L40 128 L92 122 L94 130 L50 136 L48 152 Z" fill="#7d0c1c"/>
+              <path d="M30 124 L96 116 L98 124 L32 132 Z" fill="#12141f"/>
+              <!-- body -->
+              <path d="M22 172 C22 152 36 144 66 140 L146 132 C176 104 226 78 300 73 C340 70 374 72 402 78 C440 86 466 104 494 124 L562 132 C594 136 614 148 616 170 L616 186 L22 186 Z" fill="url(#gBody)"/>
+              <!-- sheen -->
+              <path d="M70 142 C150 128 330 120 560 136 L560 140 C330 128 150 134 70 146 Z" fill="#fff" opacity=".28"/>
+              <!-- lower sill + splitter -->
+              <path d="M60 178 L580 178 L610 182 L610 188 L22 188 L26 182 Z" fill="#10121c"/>
+              <!-- wheel arches -->
+              <path d="M104 182 A46 46 0 0 1 196 182 Z" fill="#050914"/>
+              <path d="M444 182 A46 46 0 0 1 536 182 Z" fill="#050914"/>
+              <!-- greenhouse -->
+              <path d="M172 130 C202 104 246 90 296 88 C330 86 352 86 376 90 C412 94 446 110 474 130 Z" fill="url(#gGlass)"/>
+              <path d="M336 90 L336 130" stroke="#0a0f24" stroke-width="5"/>
+              <path d="M190 124 C214 104 246 96 280 94 L258 94 C234 98 208 108 190 124 Z" fill="#fff" opacity=".16"/>
+              <!-- doors, vent, stripe -->
+              <path d="M338 132 L338 176" stroke="#000" stroke-opacity=".35" stroke-width="2" fill="none"/>
+              <path d="M250 150 L300 150" stroke="#000" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
+              <path d="M258 158 L300 158" stroke="#000" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
+              <rect x="350" y="142" width="22" height="4" rx="2" fill="#12141f"/>
+              <path d="M40 168 L596 168" stroke="#ffb400" stroke-width="3" opacity=".95" fill="none"/>
+              <!-- lights -->
+              <path d="M556 140 L610 148 L608 156 L552 148 Z" fill="#fff"/>
+              <path d="M566 158 L606 162 L606 166 L564 162 Z" fill="#9fd0ff"/>
+              <path d="M22 150 L44 146 L44 158 L22 160 Z" fill="#ff2a3a"/>
+            </g>
+
+            <!-- wheels -->
+            <g transform="translate(150 178)">
+              <g class="wheel">
+                <circle r="36" fill="#0b0c14"/>
+                <circle r="27" fill="url(#gRim)"/>
+                <circle r="22" fill="#141827"/>
+                <g stroke="#d9e0f2" stroke-width="3.2" stroke-linecap="round"><line x1="9" x2="24" transform="rotate(0)"/><line x1="9" x2="24" transform="rotate(36)"/><line x1="9" x2="24" transform="rotate(72)"/><line x1="9" x2="24" transform="rotate(108)"/><line x1="9" x2="24" transform="rotate(144)"/><line x1="9" x2="24" transform="rotate(180)"/><line x1="9" x2="24" transform="rotate(216)"/><line x1="9" x2="24" transform="rotate(252)"/><line x1="9" x2="24" transform="rotate(288)"/><line x1="9" x2="24" transform="rotate(324)"/></g>
+                <circle r="7" fill="#c9d2ea"/><circle r="3" fill="#0b0c14"/>
+              </g>
+              <path d="M-20 -28 A34 34 0 0 1 12 -33 L8 -25 A26 26 0 0 0 -14 -21 Z" fill="#e11d2e"/>
+            </g>
+            <g transform="translate(490 178)">
+              <g class="wheel">
+                <circle r="36" fill="#0b0c14"/>
+                <circle r="27" fill="url(#gRim)"/>
+                <circle r="22" fill="#141827"/>
+                <g stroke="#d9e0f2" stroke-width="3.2" stroke-linecap="round"><line x1="9" x2="24" transform="rotate(0)"/><line x1="9" x2="24" transform="rotate(36)"/><line x1="9" x2="24" transform="rotate(72)"/><line x1="9" x2="24" transform="rotate(108)"/><line x1="9" x2="24" transform="rotate(144)"/><line x1="9" x2="24" transform="rotate(180)"/><line x1="9" x2="24" transform="rotate(216)"/><line x1="9" x2="24" transform="rotate(252)"/><line x1="9" x2="24" transform="rotate(288)"/><line x1="9" x2="24" transform="rotate(324)"/></g>
+                <circle r="7" fill="#c9d2ea"/><circle r="3" fill="#0b0c14"/>
+              </g>
+              <path d="M-20 -28 A34 34 0 0 1 12 -33 L8 -25 A26 26 0 0 0 -14 -21 Z" fill="#e11d2e"/>
+            </g>
+          </svg>
+        </div>
+        <div class="road"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SERVICES (choose service, then trip details) ================= -->
+  <section id="view-services" class="view" hidden>
+    <div class="svcpage">
+      <div class="blob b1"></div><div class="blob b2"></div>
+      <div class="svcinner">
+        <p class="eyebrow">T-GO</p>
+        <h2 class="svctitle">Choose your ride</h2>
+        <ol class="steps">
+          <li class="on" id="st1"><b>1</b>Service</li>
+          <li id="st2"><b>2</b>Trip details</li>
+          <li id="st3"><b>3</b>Confirmed</li>
+        </ol>
+
+        <div class="svc">
+          <button type="button" class="svccard rent" data-mode="rent" aria-pressed="false">
+            <span class="tick" aria-hidden="true">&#10003;</span>
+            <svg class="art" viewBox="0 0 120 96" aria-hidden="true">
+            <defs><linearGradient id="gArt1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffd36b"/></linearGradient></defs>
+            <path d="M60 4a11 11 0 0 1 11 11c0 9-11 19-11 19S49 24 49 15A11 11 0 0 1 60 4z" fill="#ffb400"/><circle cx="60" cy="15" r="4" fill="#fff"/>
+            <path d="M12 74V66q0-6 6-8l8-18q3-7 11-7h40q8 0 12 6l12 16q10 2 10 11v8z" fill="rgba(255,255,255,.1)" stroke="url(#gArt1)" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M34 42h22v16H28zM62 42h18l12 16H62z" fill="none" stroke="url(#gArt1)" stroke-width="2.5" stroke-linejoin="round"/>
+            <circle cx="38" cy="76" r="10" fill="#071a4a" stroke="url(#gArt1)" stroke-width="3"/><circle cx="90" cy="76" r="10" fill="#071a4a" stroke="url(#gArt1)" stroke-width="3"/>
+          </svg>
+            <span class="name">Rent</span>
+            <span class="go">Select <i>&rarr;</i></span>
+          </button>
+          <button type="button" class="svccard selfdrive" data-mode="self" aria-pressed="false">
+            <span class="tick" aria-hidden="true">&#10003;</span>
+            <svg class="art" viewBox="0 0 120 96" aria-hidden="true">
+            <defs><linearGradient id="gArt2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffd36b"/></linearGradient></defs>
+            <g class="spin">
+              <circle cx="60" cy="48" r="38" fill="rgba(255,255,255,.08)" stroke="url(#gArt2)" stroke-width="6"/>
+              <circle cx="60" cy="48" r="9" fill="#ffb400" stroke="#fff" stroke-width="2"/>
+              <path d="M24 44 Q42 52 51 50M96 44 Q78 52 69 50M60 57V84" fill="none" stroke="url(#gArt2)" stroke-width="6" stroke-linecap="round"/>
+              <path d="M60 10v8" stroke="#ffb400" stroke-width="6" stroke-linecap="round"/>
+            </g>
+          </svg>
+            <span class="name">Self Drive</span>
+            <span class="go">Select <i>&rarr;</i></span>
+          </button>
+        </div>
+
+        <div class="bookpanel2" id="bookPanel" hidden>
+          <div class="bookcard">
+            <div class="panelhead">
+              <h2>Trip details <span class="modebadge" id="modeBadge"></span></h2>
+              <button type="button" class="linkbtn" id="changeService">Change service</button>
+            </div>
+            <form id="bookForm" class="bookform" novalidate>
+        <div class="field full">
+          <span class="flabel">Trip</span>
+          <div class="seg" id="tripSeg">
+            <button type="button" class="segbtn active" data-value="one">One way</button>
+            <button type="button" class="segbtn" data-value="round">Round trip (both sides)</button>
+          </div>
+        </div>
+
+        <div class="field loc">
+          <label for="bPickup">Pickup location</label>
+          <input type="text" id="bPickup" placeholder="Search any place in India" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="bPickupList">
+          <ul class="sugg" id="bPickupList" role="listbox"></ul>
+        </div>
+        <div class="field loc">
+          <label for="bDrop">Drop location</label>
+          <input type="text" id="bDrop" placeholder="Search any place in India" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="bDropList">
+          <ul class="sugg" id="bDropList" role="listbox"></ul>
+        </div>
+
+        <div class="field">
+          <label for="bDate">Pickup date</label>
+          <input type="date" id="bDate">
+        </div>
+        <div class="field">
+          <label for="bTimeH">Pickup time</label>
+          <div class="timepick" id="bTime">
+            <select id="bTimeH" aria-label="Pickup hour"></select>
+            <select id="bTimeM" aria-label="Pickup minutes"></select>
+            <select id="bTimeP" aria-label="Pickup AM or PM"></select>
+          </div>
+        </div>
+
+        <div class="retbox" id="retBox" hidden>
+          <div class="field">
+            <label for="bRetDate">Return date</label>
+            <input type="date" id="bRetDate">
+          </div>
+          <div class="field">
+            <label for="bRetTimeH">Return time</label>
+            <div class="timepick" id="bRetTime">
+            <select id="bRetTimeH" aria-label="Return hour"></select>
+            <select id="bRetTimeM" aria-label="Return minutes"></select>
+            <select id="bRetTimeP" aria-label="Return AM or PM"></select>
+          </div>
+          </div>
+        </div>
+
+        <div class="field full">
+          <span class="flabel">Car</span>
+          <div class="seg" id="seatSeg">
+            <button type="button" class="segbtn active" data-value="5">5 Seater</button>
+            <button type="button" class="segbtn" data-value="7">7 Seater</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="bName">Your name</label>
+          <input type="text" id="bName" autocomplete="name">
+        </div>
+        <div class="field">
+          <label for="bPhone">Mobile number</label>
+          <input type="tel" id="bPhone" inputmode="numeric" maxlength="10" placeholder="10 digits" autocomplete="tel">
+        </div>
+
+        <div class="docsbox" id="docsBox" hidden>
+          <p class="docstitle">Self Drive documents <span>(required for Self Drive only)</span></p>
+          <div class="field">
+            <label for="bAadhaar">Aadhaar card</label>
+            <input type="file" id="bAadhaar" accept="image/*,application/pdf" aria-describedby="bAadhaarHelp">
+            <span class="file-help" id="bAadhaarHelp">Image or PDF (PDF max 1 MB)</span>
+          </div>
+          <div class="field">
+            <label for="bLicence">Driving licence</label>
+            <input type="file" id="bLicence" accept="image/*,application/pdf" aria-describedby="bLicenceHelp">
+            <span class="file-help" id="bLicenceHelp">Image or PDF (PDF max 1 MB)</span>
+          </div>
+          <div class="field full">
+            <label for="bPhoto">Your photo</label>
+            <input type="file" id="bPhoto" accept="image/*" aria-describedby="bPhotoHelp">
+            <span class="file-help" id="bPhotoHelp">A clear photo of your face</span>
+            <img id="bPhotoThumb" class="thumb" alt="Your photo preview">
+          </div>
+          <label class="check full">
+            <input type="checkbox" id="bConsent">
+            <span>I agree to share my details and documents for verification, and I have read the <a href="#privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+          </label>
+        </div>
+
+        <div class="msg full" id="bMsg" role="alert"></div>
+        <div class="done full" id="bookDone" role="status"></div>
+        <p class="fineprint full">By booking you agree to our <a href="#privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+        <button class="submit full" type="submit">Book now</button>
+      </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PRIVACY POLICY ================= -->
+  <section id="view-privacy" class="view" hidden>
+    <article class="policy">
+      <h2 class="pagetitle">Privacy Policy</h2>
+      <p class="updated">Last updated: <span data-cfg="policyUpdated"></span></p>
+
+      <p>This policy explains what personal information <strong data-cfg="name">T-GO</strong> ("we", "us") collects when you book a car on this website, how we use it, and the choices you have.</p>
+
+      <h3>1. Information we collect</h3>
+      <ul>
+        <li><strong>For every booking:</strong> your name, mobile number, pickup and drop locations, pickup date and time, one-way or round trip (with return date and time), and the number of seats (5 or 7). We also create a booking ID.</li>
+        <li><strong>For Self Drive bookings only:</strong> a copy of your Aadhaar card, a copy of your driving licence, and your photo. These can be images or PDF files.</li>
+        <li><strong>Place search:</strong> when you type in the pickup or drop box, the text you type is sent to a map search service (Photon, based on OpenStreetMap) so that it can suggest places.</li>
+      </ul>
+      <p>You do not need an account to book. We do not use advertising or analytics cookies on this website.</p>
+
+      <h3>2. Why we use it</h3>
+      <ul>
+        <li>to arrange, confirm and manage your ride and to contact you about it;</li>
+        <li>to verify your identity and driving licence for Self Drive bookings;</li>
+        <li>for the safety of our customers, drivers and vehicles, and to prevent fraud or misuse;</li>
+        <li>to send you a confirmation message (for example on WhatsApp) on the mobile number you gave when your booking is confirmed;</li>
+        <li>to meet legal requirements.</li>
+      </ul>
+
+      <h3>3. Who can see it</h3>
+      <ul>
+        <li>Our administrator can see all booking details and the documents you upload, after logging in with a password.</li>
+        <li>When you book, we send an alert with your name, mobile number, trip details and seat choice to our administrator through messaging services (Telegram and/or WhatsApp). Your documents are not sent in these messages. These services have their own privacy policies.</li>
+        <li>We may share your name, mobile number and trip details with the driver or vehicle owner assigned to your ride, only as far as needed for the trip.</li>
+        <li>We may disclose information if the law or a government authority requires it.</li>
+        <li>We do not sell your personal information.</li>
+      </ul>
+
+      <h3>4. Storage and security</h3>
+      <p>Booking details and uploaded documents are stored on our server. Access to them is limited to our administrator and protected by a password. We take reasonable steps to protect your information, but no website or storage system can be guaranteed to be completely secure.</p>
+
+      <h3>5. How long we keep it</h3>
+      <p>We keep booking details and documents only for as long as we need them for the purposes above or as the law requires, and then delete or anonymise them.</p>
+
+      <h3>6. Your choices</h3>
+      <p>You can ask us to show you the information we hold about you, correct it, or delete it, and you can withdraw your consent to our use of your documents. Please contact us using the details below and quote your booking ID. If you withdraw consent, we may not be able to complete a Self Drive booking.</p>
+
+      <h3>7. Children</h3>
+      <p>Our services are for adults aged 18 and over. We do not knowingly collect information from children.</p>
+
+      <h3>8. Changes to this policy</h3>
+      <p>We may update this policy from time to time. The date at the top shows when it was last changed.</p>
+
+      <h3>9. Contact us</h3>
+      <p><strong data-cfg="name">T-GO</strong><br>
+         <span class="cfg-line">Email: <span data-cfg="email"></span><br></span>
+         <span class="cfg-line">Phone: <span data-cfg="phone"></span></span>
+         <span id="cfgContactFallback" hidden>Contact us using our booking form.</span></p>
+    </article>
+  </section>
+
+  <!-- ================= ADMIN (not linked anywhere for visitors; open with #admin) ================= -->
+  <section id="view-admin" class="view" hidden>
+    <div class="adminwrap">
+
+      <div id="adminAuth" class="adminbox" hidden>
+        <h2>Admin</h2>
+        <div class="tabs">
+          <button class="tab active" id="adminTabLogin" type="button">Login</button>
+          <button class="tab" id="adminTabRegister" type="button">Register</button>
+        </div>
+        <p class="adminnote" id="adminAuthNote" hidden></p>
+        <form id="adminForm" class="active" novalidate>
+          <label>Mobile number
+            <input type="tel" id="aPhone" inputmode="numeric" maxlength="10" placeholder="10 digits" autocomplete="username">
+          </label>
+          <label>Password
+            <input type="password" id="aPass" autocomplete="current-password">
+          </label>
+          <label id="aPass2Wrap" hidden>Confirm password
+            <input type="password" id="aPass2" autocomplete="new-password">
+          </label>
+          <label id="aCodeWrap" hidden>Setup code
+            <input type="password" id="aCode" autocomplete="off">
+          </label>
+          <div class="msg" id="aMsg" role="alert"></div>
+          <button class="submit" id="aSubmit" type="submit">Login</button>
+        </form>
+      </div>
+
+      <div id="adminPanel" hidden>
+        <div class="adminhead">
+          <h2>Bookings</h2>
+          <div class="adminactions">
+            <span id="adminUpdated" class="adminnote"></span>
+            <button type="button" class="linkbtn" id="adminRefresh">Refresh</button>
+            <button type="button" class="linkbtn" id="adminExport">Export CSV</button>
+          </div>
+        </div>
+        <p id="adminCounts" class="adminnote"></p>
+        <search class="toolbar" id="adminTools" hidden>
+          <input type="search" id="adminSearch" placeholder="Search ID, name, mobile, pickup or drop" aria-label="Search bookings" autocorrect="off" autocapitalize="none" spellcheck="false">
+          <select id="adminFilter" aria-label="Filter bookings by status">
+            <option value="all">All statuses</option>
+            <option value="new">New</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </search>
+        <div id="adminMsg" class="msg" role="alert"></div>
+        <div id="adminNotice" class="wanotice" hidden></div>
+        <div id="adminTable"></div>
+      </div>
+
+    </div>
+  </section>
+
+</main>
+
+<footer class="sitefoot"><a href="#privacy">Privacy Policy</a><span>&copy; <span data-cfg="name">T-GO</span></span></footer>
+
+<dialog id="viewer" closedby="any" aria-label="Document viewer">
+  <div class="vbox">
+    <button class="close" id="closeViewer" type="button" aria-label="Close">&times;</button>
+    <div id="viewerBody" style="margin-top:26px"></div>
+  </div>
+</dialog>
+
+<script src="config.js"></script>
+<script src="intro.js"></script>
+<script src="places.js"></script>
+<script src="privacy.js"></script>
+<script src="booking.js"></script>
+<script src="admin.js"></script>
+<script src="router.js"></script>
+</body>
+</html>

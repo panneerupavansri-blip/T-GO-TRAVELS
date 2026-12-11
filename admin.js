@@ -1,0 +1,433 @@
+/* Admin area (one admin only).
+   Opened with  #admin  - there is no link to it for visitors.
+   Everything shown here comes from the T-GO server after the admin logs in. */
+(function () {
+  const $ = id => document.getElementById(id);
+  const TOKEN_KEY = 'tgo_admin_token';
+  const DOC_LABEL = { aadhaar: 'Aadhaar', licence: 'Licence', photo: 'Photo' };
+  const DOC_EXT = { 'application/pdf': '.pdf', 'image/png': '.png', 'image/webp': '.webp', 'image/jpeg': '.jpg' };
+  const STATUS_LABEL = { new: 'New', confirmed: 'Confirmed', completed: 'Completed', cancelled: 'Cancelled' };
+
+  let token = null;
+  try { token = sessionStorage.getItem(TOKEN_KEY); } catch (e) {}
+  let authMode = 'login';           // login | setup | closed
+  let needsCode = false;
+  let timer = null, armed = null, bookings = [];
+  let filterQ = '', filterStatus = 'all';
+
+  /* ---------- small helpers ---------- */
+  function el(tag, text, cls) {
+    const n = document.createElement(tag);
+    if (text != null) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+  const fmtDate = d => d ? d.split('-').reverse().join('-') : '';
+  function fmtTime(t) {
+    if (!t) return '';
+    const [h, m] = t.split(':').map(Number);
+    return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM');
+  }
+
+  /* ---------- confirmation message to the customer (WhatsApp) ---------- */
+  function confirmText(b) {
+    const biz = (window.TGO_CONFIG && window.TGO_CONFIG.business) || {};
+    const lines = [
+      'Hello ' + b.name + ',',
+      'Your ' + (biz.name || 'T-GO Travels') + ' booking is CONFIRMED.',
+      '',
+      'Booking ID: ' + b.id,
+      'Service: ' + (b.mode === 'rent' ? 'Rent' : 'Self Drive'),
+      'Pickup: ' + b.pickup,
+      'Drop: ' + b.drop,
+      'Date & time: ' + fmtDate(b.date) + ' ' + fmtTime(b.time),
+      'Trip: ' + (b.trip === 'round' ? 'Round trip, return ' + fmtDate(b.retDate) + ' ' + fmtTime(b.retTime) : 'One way'),
+      'Car: ' + b.seats + ' Seater'
+    ];
+    if (biz.phone) lines.push('', 'For any help call: ' + biz.phone);
+    lines.push('', 'Thank you for choosing ' + (biz.name || 'T-GO Travels') + '.');
+    return lines.join('\n');
+  }
+  // opens WhatsApp with the message ready, addressed to the number the customer used for the booking
+  const customerWaLink = b => 'https://wa.me/91' + b.phone + '?text=' + encodeURIComponent(confirmText(b));
+
+  /* ---------- server calls ---------- */
+  function api(path, opts) {
+    opts = opts || {};
+    const headers = Object.assign({}, opts.headers || {});
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    return fetch(window.TGO_CONFIG.url(path), Object.assign({}, opts, { headers }));
+  }
+  async function apiJson(path, opts) {
+    let res;
+    try { res = await api(path, opts); }
+    catch (e) { throw new Error('Cannot reach the server. Please make sure it is running.'); }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && token) {
+      setToken(null);
+      const err = new Error('Your session has ended. Please log in again.'); err.auth = true; throw err;
+    }
+    if (!res.ok || data.ok === false) throw new Error(data.error || 'Request failed.');
+    return data;
+  }
+
+  function setToken(t) {
+    token = t;
+    try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    chrome();
+  }
+  function chrome() {                                 // Admin link + Logout are visible to the admin only
+    $('navAdmin').style.display = token ? '' : 'none';
+    $('logoutBtn').style.display = token ? '' : 'none';
+  }
+
+  /* ---------- admin register / login (tabs) ---------- */
+  let status = null;                  // answer of /api/admin/status
+
+  function setTab(tab) {
+    const reg = (tab === 'register');
+    authMode = reg ? 'setup' : 'login';
+    needsCode = !!(status && status.needsCode);
+    $('adminTabLogin').classList.toggle('active', !reg);
+    $('adminTabRegister').classList.toggle('active', reg);
+    $('aMsg').textContent = '';
+
+    let note = '';
+    let blocked = false;
+    if (reg) {
+      if (status && status.setup) {
+        note = 'An admin is already registered. Only one admin is allowed, so registration is closed. Please log in.'; blocked = true;
+      } else if (status && !status.needsCode && !status.local) {
+        note = 'Admin registration can only be done on the server computer.'; blocked = true;
+      } else {
+        note = 'Register the admin account. Only one admin is allowed. Use a password of at least 8 characters.';
+      }
+    } else if (status && !status.setup) {
+      note = 'No admin account yet. Please register first.'; blocked = true;
+    }
+
+    $('adminAuthNote').textContent = note;
+    $('adminAuthNote').hidden = !note;
+    $('adminForm').hidden = blocked;
+    $('aPass2Wrap').hidden = !reg;
+    $('aCodeWrap').hidden = !(reg && needsCode);
+    $('aPass').autocomplete = reg ? 'new-password' : 'current-password';
+    $('aSubmit').textContent = reg ? 'Register admin' : 'Login';
+  }
+  $('adminTabLogin').onclick = () => setTab('login');
+  $('adminTabRegister').onclick = () => setTab('register');
+
+  async function showAuth() {
+    $('adminPanel').hidden = true;
+    $('adminAuth').hidden = false;
+    try {
+      status = await apiJson('/api/admin/status');
+      setTab(status.setup ? 'login' : 'register');
+    } catch (e) {
+      status = null;
+      setTab('login');
+      $('aMsg').textContent = e.message;
+    }
+  }
+
+  /* field errors: shown under the exact field that has the mistake */
+  function clearFieldErr(input) {
+    const h = input.closest('label');
+    if (!h) return;
+    h.classList.remove('invalid');
+    h.querySelectorAll(':scope > .ferr').forEach(n => n.remove());
+    input.removeAttribute('aria-invalid');
+  }
+  function showFieldErr(input, message) {
+    clearFieldErr(input);
+    const h = input.closest('label');
+    h.classList.add('invalid');
+    h.appendChild(el('div', message, 'ferr'));
+    input.setAttribute('aria-invalid', 'true');
+  }
+  ['aPhone', 'aPass', 'aPass2', 'aCode'].forEach(id => $(id).addEventListener('input', () => clearFieldErr($(id))));
+
+  $('adminForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const msg = $('aMsg'); msg.textContent = '';
+    ['aPhone', 'aPass', 'aPass2', 'aCode'].forEach(id => clearFieldErr($(id)));
+    const phone = $('aPhone').value.trim(), pass = $('aPass').value;
+
+    const errs = [];
+    if (!phone) errs.push(['aPhone', 'Enter your mobile number.']);
+    else if (!/^\d{10}$/.test(phone)) errs.push(['aPhone', 'The mobile number must be exactly 10 digits.']);
+    if (!pass) errs.push(['aPass', 'Enter the password.']);
+    else if (authMode === 'setup' && pass.length < 8) errs.push(['aPass', 'The password must be at least 8 characters.']);
+    if (authMode === 'setup') {
+      if (!$('aPass2').value) errs.push(['aPass2', 'Type the password again to confirm.']);
+      else if (pass !== $('aPass2').value) errs.push(['aPass2', 'The passwords do not match.']);
+      if (needsCode && !$('aCode').value) errs.push(['aCode', 'Enter the setup code.']);
+    }
+    if (errs.length) {
+      errs.forEach(x => showFieldErr($(x[0]), x[1]));
+      $(errs[0][0]).focus();
+      return;
+    }
+
+    const btn = $('aSubmit'); btn.disabled = true;
+    try {
+      const data = await apiJson(authMode === 'setup' ? '/api/admin/setup' : '/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ phone, password: pass, code: needsCode ? $('aCode').value : undefined })
+      });
+      setToken(data.token);
+      $('adminForm').reset();
+      openPanel();
+    } catch (err) {
+      if (/setup code/i.test(err.message)) showFieldErr($('aCode'), err.message);
+      else msg.textContent = err.message;
+    } finally { btn.disabled = false; }
+  });
+
+  /* ---------- bookings panel ---------- */
+  function openPanel() {
+    $('adminAuth').hidden = true;
+    $('adminPanel').hidden = false;
+    loadBookings();
+    startTimer();
+  }
+  async function loadBookings() {
+    try {
+      const d = await apiJson('/api/admin/bookings');
+      bookings = d.bookings || [];
+      $('adminMsg').textContent = '';
+      const now = new Date();
+      $('adminUpdated').textContent = 'Updated ' + fmtTime(now.getHours() + ':' + now.getMinutes());
+      render();
+    } catch (e) {
+      if (e.auth) return showAuth();
+      $('adminMsg').textContent = e.message;
+    }
+  }
+  function render() {
+    const count = s => bookings.filter(b => b.status === s).length;
+    $('adminCounts').textContent = 'Total: ' + bookings.length + '   |   New: ' + count('new') + '   |   Confirmed: ' +
+      count('confirmed') + '   |   Completed: ' + count('completed') + '   |   Cancelled: ' + count('cancelled');
+
+    const tools = $('adminTools');
+    if (tools) tools.hidden = !bookings.length;
+
+    const box = $('adminTable');
+    const prevWrap = box.querySelector('.tablewrap');
+    const prevScroll = prevWrap ? prevWrap.scrollLeft : 0;
+    box.innerHTML = '';
+    if (!bookings.length) { box.appendChild(el('p', 'No bookings yet.')); return; }
+
+    const term = filterQ.trim().toLowerCase();
+    const list = bookings.filter(b => {
+      if (filterStatus !== 'all' && b.status !== filterStatus) return false;
+      if (!term) return true;
+      return [b.id, b.name, b.phone, b.pickup, b.drop].join(' ').toLowerCase().includes(term);
+    });
+    if (!list.length) { box.appendChild(el('p', 'No matching bookings.')); return; }
+
+    const wrap = el('div', null, 'tablewrap');
+    const tb = el('table'); tb.style.minWidth = '1100px';
+    const thead = el('thead');
+    const head = el('tr');
+    ['ID', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'When', 'Trip', 'Return', 'Seats', 'Documents', 'Status', 'Alert', 'Action']
+      .forEach(h => { const th = el('th', h); th.scope = 'col'; head.appendChild(th); });
+    thead.appendChild(head);
+    tb.appendChild(thead);
+
+    const tbody = el('tbody');
+    list.forEach(b => {
+      const r = el('tr');
+      [b.id, b.mode === 'rent' ? 'Rent' : 'Self Drive', b.name, b.phone, b.pickup, b.drop,
+       fmtDate(b.date) + ' ' + fmtTime(b.time),
+       b.trip === 'round' ? 'Round trip' : 'One way',
+       b.trip === 'round' ? fmtDate(b.retDate) + ' ' + fmtTime(b.retTime) : '-',
+       b.seats + ' Seater'].forEach(v => r.appendChild(el('td', v)));
+
+      const docs = el('td');
+      if (b.docs && b.docs.length) {
+        b.docs.forEach(kind => {
+          const x = el('button', DOC_LABEL[kind] || kind, 'sm'); x.type = 'button';
+          x.onclick = () => viewDoc(b.id, kind);
+          docs.appendChild(x);
+        });
+      } else docs.textContent = '-';
+      r.appendChild(docs);
+
+      const st = el('td'); st.appendChild(el('span', STATUS_LABEL[b.status] || b.status, 'pill b-' + b.status)); r.appendChild(st);
+
+      const alertTd = el('td');
+      alertTd.appendChild(el('span', b.notified ? 'Sent' : 'Pending', 'pill ' + (b.notified ? 'b-confirmed' : 'pending')));
+      if (!b.notified) {
+        const rs = el('button', 'Resend', 'sm'); rs.type = 'button'; rs.style.marginLeft = '6px';
+        rs.onclick = () => resend(b.id);
+        alertTd.appendChild(rs);
+      }
+      r.appendChild(alertTd);
+
+      const act = el('td');
+      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; act.appendChild(x); };
+      if (b.status === 'confirmed') {
+        const w = el('a', 'WhatsApp customer', 'sm wa');
+        w.href = customerWaLink(b); w.target = '_blank'; w.rel = 'noopener';
+        act.appendChild(w);
+      }
+      if (b.status !== 'confirmed') mk('Confirm',  'ok', () => setStatus(b.id, 'confirmed'));
+      if (b.status !== 'completed') mk('Complete', '',   () => setStatus(b.id, 'completed'));
+      if (b.status !== 'cancelled') mk('Cancel',   'no', () => setStatus(b.id, 'cancelled'));
+      mk(armed === b.id ? 'Sure? Delete' : 'Delete', 'danger', () => {
+        if (armed === b.id) return removeBooking(b.id);
+        armed = b.id; render();
+      });
+      r.appendChild(act);
+      tbody.appendChild(r);
+    });
+    tb.appendChild(tbody);
+    wrap.appendChild(tb);
+    box.appendChild(wrap);
+    if (prevScroll) wrap.scrollLeft = prevScroll;
+  }
+
+  async function setStatus(id, status) {
+    try {
+      await apiJson('/api/admin/bookings/' + id, { method: 'PATCH', body: JSON.stringify({ status }) });
+      armed = null;
+      if (status === 'confirmed') showConfirmNotice(bookings.find(x => x.id === id));
+      else $('adminNotice').hidden = true;
+      loadBookings();
+    }
+    catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+  function showConfirmNotice(b) {
+    const box = $('adminNotice');
+    box.textContent = '';
+    if (!b) { box.hidden = true; return; }
+    box.appendChild(el('span', 'Booking ' + b.id + ' confirmed. Send the confirmation to ' + b.name + ' (' + b.phone + '):'));
+    const a = el('a', 'Send on WhatsApp', 'sm wa');
+    a.href = customerWaLink(b); a.target = '_blank'; a.rel = 'noopener';
+    a.onclick = () => { setTimeout(() => { box.hidden = true; }, 400); };
+    box.appendChild(a);
+    const x = el('button', 'Dismiss', 'sm'); x.type = 'button'; x.onclick = () => { box.hidden = true; };
+    box.appendChild(x);
+    box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  async function resend(id) {
+    try { await apiJson('/api/admin/bookings/' + id + '/resend', { method: 'POST' }); setTimeout(loadBookings, 1500); }
+    catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+  function exportCsv() {
+    const q = v => {
+      const s = String(v == null ? '' : v);
+      return '"' + (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"';
+    };
+    const rows = [['ID', 'Created', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'Pickup date', 'Pickup time',
+                   'Trip', 'Return date', 'Return time', 'Seats', 'Status', 'Documents']];
+    bookings.forEach(b => rows.push([b.id, b.createdAt, b.mode === 'rent' ? 'Rent' : 'Self Drive', b.name, b.phone, b.pickup, b.drop,
+      fmtDate(b.date), fmtTime(b.time), b.trip === 'round' ? 'Round trip' : 'One way',
+      b.trip === 'round' ? fmtDate(b.retDate) : '', b.trip === 'round' ? fmtTime(b.retTime) : '',
+      b.seats, b.status, (b.docs || []).join(' / ')]));
+    const blob = new Blob(['\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'tgo-bookings-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function removeBooking(id) {
+    try {
+      await apiJson('/api/admin/bookings/' + id, { method: 'DELETE' });
+      armed = null;
+      $('adminNotice').hidden = true;
+      loadBookings();
+    }
+    catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+
+  /* ---------- document viewer (native <dialog>) ---------- */
+  const viewer = $('viewer');
+  let viewerUrl = null;
+  function cleanupViewer() {
+    if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
+    $('viewerBody').innerHTML = '';
+  }
+  function closeViewer() {
+    if (viewer.open) viewer.close();
+    else cleanupViewer();
+  }
+  async function viewDoc(id, kind) {
+    try {
+      const res = await api('/api/admin/bookings/' + id + '/files/' + kind);
+      if (res.status === 401) { setToken(null); return showAuth(); }
+      if (!res.ok) throw new Error('Could not load the document.');
+      const blob = await res.blob();
+      cleanupViewer();
+      viewerUrl = URL.createObjectURL(blob);
+      const body = $('viewerBody');
+      if (blob.type === 'application/pdf') {
+        const f = document.createElement('iframe'); f.src = viewerUrl; f.title = DOC_LABEL[kind] || 'Document'; body.appendChild(f);
+      } else {
+        const i = document.createElement('img'); i.src = viewerUrl; i.alt = DOC_LABEL[kind] || 'Document'; body.appendChild(i);
+      }
+      const a = el('a', 'Download', 'sm dl');
+      a.href = viewerUrl; a.download = id + '-' + kind + (DOC_EXT[blob.type] || '.jpg');
+      body.appendChild(a);
+      viewer.showModal();
+    } catch (e) { $('adminMsg').textContent = e.message; }
+  }
+  $('closeViewer').onclick = closeViewer;
+  viewer.addEventListener('close', cleanupViewer);
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e, dlg) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    viewer.addEventListener('pointerdown', e => { pressedOutside = outside(e, viewer); });
+    viewer.addEventListener('pointerup', e => { if (pressedOutside && outside(e, viewer)) viewer.close(); });
+  }
+
+  /* ---------- auto refresh, logout, routing ---------- */
+  function startTimer() {
+    stopTimer();
+    timer = setInterval(() => {
+      if (token && location.hash === '#admin' && !document.hidden && !armed && !viewer.open) loadBookings();
+    }, 20000);
+  }
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+
+  if ($('adminSearch')) $('adminSearch').addEventListener('input', e => { filterQ = e.target.value; render(); });
+  if ($('adminFilter')) $('adminFilter').addEventListener('change', e => { filterStatus = e.target.value; render(); });
+  $('adminRefresh').onclick = loadBookings;
+  $('adminExport').onclick = exportCsv;
+  $('logoutBtn').onclick = async () => {
+    try { await api('/api/admin/logout', { method: 'POST' }); } catch (e) {}
+    setToken(null); stopTimer(); armed = null; bookings = [];
+    filterQ = ''; filterStatus = 'all';
+    if ($('adminSearch')) $('adminSearch').value = '';
+    if ($('adminFilter')) $('adminFilter').value = 'all';
+    if ($('adminTools')) $('adminTools').hidden = true;
+    $('adminNotice').hidden = true;
+    $('adminTable').innerHTML = '';
+    closeViewer();
+    location.hash = '#home';
+  };
+
+  function route() {
+    if (location.hash !== '#admin') { stopTimer(); armed = null; return; }
+    if (token) openPanel(); else showAuth();
+  }
+  window.addEventListener('hashchange', route);
+  // Quiet shortcut for the admin: click the logo 3 times to open the admin page
+  let logoClicks = [];
+  $('logoSlot').addEventListener('click', () => {
+    const now = Date.now();
+    logoClicks = logoClicks.filter(t => now - t < 2500);
+    logoClicks.push(now);
+    if (logoClicks.length >= 3) { logoClicks = []; location.hash = '#admin'; }
+  });
+
+  chrome();
+  route();
+})();

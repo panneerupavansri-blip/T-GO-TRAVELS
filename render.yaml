@@ -1,0 +1,26 @@
+# Render "Blueprint": creates the web service + a persistent disk for bookings and documents.
+services:
+  - type: web
+    name: tgo
+    runtime: docker
+    plan: starter            # always-on, supports a disk (the free plan sleeps and has no disk)
+    healthCheckPath: /health
+    disk:
+      name: tgo-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: PROVIDER
+        value: telegram
+      - key: ADMIN_WHATSAPP
+        value: "916302274952"
+      - key: TELEGRAM_TOKEN
+        sync: false            # you type this in the Render dashboard (never put it in a file)
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: SITE_URL
+        sync: false            # your domain, e.g. https://www.tgotravels.in (add it when you have one)
+      - key: ADMIN_SETUP_CODE
+        generateValue: true    # Render creates a secret; you read it in the dashboard and use it to register the admin
