@@ -40,6 +40,7 @@ const DATA_DIR = env.DATA_DIR ? path.resolve(env.DATA_DIR) : path.join(__dirname
 const FILES_DIR = path.join(DATA_DIR, 'files');
 fs.mkdirSync(FILES_DIR, { recursive: true });
 const BOOKINGS_FILE = path.join(DATA_DIR, 'bookings.json');
+const VENDORS_FILE = path.join(DATA_DIR, 'vendors.json');
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
 const SETUP_CODE = env.ADMIN_SETUP_CODE || '';
 const SITE_ROOT = path.join(__dirname, '..');
@@ -48,7 +49,9 @@ function readJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file
 function writeJson(file, obj) { const tmp = file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(obj, null, 2)); fs.renameSync(tmp, file); }
 
 let bookings = readJson(BOOKINGS_FILE, []);
+let vendors = readJson(VENDORS_FILE, []);
 let admin = readJson(ADMIN_FILE, null);          // { phone, salt, hash }
+const saveVendors = () => writeJson(VENDORS_FILE, vendors);
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const OUTBOX_FILE = path.join(DATA_DIR, 'outbox.json');
 let outbox = readJson(OUTBOX_FILE, []);           // booking ids whose admin alert is still waiting to be delivered
@@ -78,12 +81,14 @@ function saveBookings() {
 
 /* ---------- admin password + sessions ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
-function checkPw(pw) {
-  if (!admin) return false;
-  const a = Buffer.from(hashPw(pw, admin.salt), 'hex'), b = Buffer.from(admin.hash, 'hex');
+function checkPwRec(pw, rec) {
+  if (!rec) return false;
+  const a = Buffer.from(hashPw(pw, rec.salt), 'hex'), b = Buffer.from(rec.hash, 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-const sessions = new Map();                       // token -> expiry time
+const checkPw = pw => checkPwRec(pw, admin);
+const sessions = new Map();                       // admin token -> expiry time
+const vendorSessions = new Map();                 // vendor token -> { phone, exp }
 const SESSION_MS = 12 * 60 * 60 * 1000;
 function newSession() {
   const now = Date.now();
@@ -92,12 +97,25 @@ function newSession() {
   sessions.set(t, now + SESSION_MS);
   return t;
 }
+function newVendorSession(phone) {
+  const now = Date.now();
+  for (const [k, v] of vendorSessions) if (v.exp < now) vendorSessions.delete(k);
+  const t = crypto.randomBytes(32).toString('hex');
+  vendorSessions.set(t, { phone, exp: now + SESSION_MS });
+  return t;
+}
 function tokenOf(req) { const m = /^Bearer\s+([a-f0-9]{64})$/.exec(req.headers.authorization || ''); return m ? m[1] : null; }
 function isAdmin(req) {
   const t = tokenOf(req), exp = t && sessions.get(t);
   if (!exp) return false;
   if (exp < Date.now()) { sessions.delete(t); return false; }
   return true;
+}
+function authVendor(req) {
+  const t = tokenOf(req), s = t && vendorSessions.get(t);
+  if (!s) return null;
+  if (s.exp < Date.now()) { vendorSessions.delete(t); return null; }
+  return vendors.find(v => v.phone === s.phone) || null;
 }
 function clientIp(req) {
   if (TRUST_PROXY) {
@@ -193,8 +211,10 @@ async function sendWhatsApp(lines) {
 const clean = (v, max = 120) => String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
 const DOC_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 const DOC_KINDS = { aadhaarDoc: 'aadhaar', licenceDoc: 'licence', photo: 'photo' };
+const VENDOR_DOC_KINDS = { selfieDoc: 'selfie', photoDoc: 'photo', rcDoc: 'rc' };
 const MAX_DOC_BYTES = 1.5 * 1024 * 1024;
 const STATUSES = ['new', 'confirmed', 'completed', 'cancelled'];
+const VENDOR_STATUSES = ['pending', 'approved', 'rejected'];
 
 function matchesMagic(mime, buf) {
   if (mime === 'image/jpeg') return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
@@ -331,6 +351,57 @@ function queueAlert(id) {
 function publicView(b) {                           // what the admin list shows (no file contents)
   return Object.assign({}, b, { docs: Object.keys(b.docs || {}), notified: !!b.notified });
 }
+const maskAadhaar = a => 'XXXX XXXX ' + String(a || '').slice(-4);
+function vendorPublicView(v, includeFull) {
+  const out = {
+    phone: v.phone, name: v.name, aadhaarMasked: maskAadhaar(v.aadhaar),
+    company: v.company, model: v.model, vehicle: v.vehicle,
+    status: v.status || 'pending', docs: Object.keys(v.docs || {}),
+    notified: !!v.notified, createdAt: v.createdAt
+  };
+  if (includeFull) out.aadhaar = v.aadhaar;
+  return out;
+}
+function vendorRideView(b) {
+  return {
+    id: b.id, mode: b.mode, trip: b.trip, seats: b.seats, name: b.name, phone: b.phone,
+    pickup: b.pickup, drop: b.drop, date: b.date, time: b.time,
+    retDate: b.retDate, retTime: b.retTime, status: b.status, createdAt: b.createdAt
+  };
+}
+function buildVendor(d) {
+  const name = clean(d.name, 80), phone = clean(d.phone, 10);
+  const aadhaar = String(d.aadhaar || '').replace(/\D/g, '');
+  const company = clean(d.company, 40), model = clean(d.model, 40), vehicle = clean(d.vehicle, 20).toUpperCase();
+  const password = String(d.password || '');
+  if (name.length < 2) return { error: 'Please enter your full name (at least 2 characters).' };
+  if (!/^[6-9]\d{9}$/.test(phone)) return { error: 'Please enter a valid 10 digit mobile number.' };
+  if (!/^[2-9]\d{11}$/.test(aadhaar)) return { error: 'Aadhaar number must be 12 digits (cannot start with 0 or 1).' };
+  if (company.length < 2) return { error: 'Please enter the car company.' };
+  if (model.length < 1) return { error: 'Please enter the car model.' };
+  if (vehicle.length < 4) return { error: 'Please enter a valid vehicle number.' };
+  if (password.length < 8) return { error: 'Password must be at least 8 characters.' };
+  if (d.consent !== true) return { error: 'Please accept the verification consent checkbox.' };
+  const files = {};
+  for (const k of Object.keys(VENDOR_DOC_KINDS)) {
+    const kind = VENDOR_DOC_KINDS[k], f = parseDataUrl(d[k]);
+    if (!f) return { error: 'Please upload a valid ' + kind + ' file (under 1.5 MB).' };
+    if ((kind === 'selfie' || kind === 'photo') && f.mime === 'application/pdf') {
+      return { error: 'Vendor and vehicle photos must be images (JPG, PNG, or WebP).' };
+    }
+    files[kind] = f;
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const vendor = {
+    phone, name, aadhaar, company, model, vehicle, docs: {}, consent: true,
+    status: 'pending', notified: false, salt, hash: hashPw(password, salt), createdAt: new Date().toISOString()
+  };
+  for (const kind of Object.keys(files)) {
+    const file = 'vendor-' + phone + '-' + kind + '.' + DOC_TYPES[files[kind].mime];
+    vendor.docs[kind] = { file, mime: files[kind].mime };
+  }
+  return { vendor, files };
+}
 
 /* ---------- helper:  node server.js --telegram-id  (prints your Telegram chat id) ---------- */
 if (process.argv.includes('--telegram-id')) {
@@ -453,6 +524,68 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, id: r.booking.id });
   }
 
+  /* ---- public: vendor register & login ---- */
+  if (req.method === 'POST' && p === '/api/vendor/register') {
+    if (limited('vreg:' + ip, 10, 600000)) return send(res, 429, { ok: false, error: 'Too many attempts.' });
+    const r = buildVendor(await readJsonBody(req, 8 * 1024 * 1024));
+    if (r.error) return send(res, 400, { ok: false, error: r.error });
+    if (vendors.some(v => v.phone === r.vendor.phone)) {
+      return send(res, 409, { ok: false, error: 'An account with this mobile number already exists. Please log in.' });
+    }
+    for (const kind of Object.keys(r.files)) fs.writeFileSync(path.join(FILES_DIR, r.vendor.docs[kind].file), r.files[kind].buf);
+    try {
+      await sendWhatsApp([
+        '*New T-GO Vendor Registration*',
+        'Name: ' + r.vendor.name, 'Mobile: ' + r.vendor.phone,
+        'Car: ' + r.vendor.company + ' ' + r.vendor.model, 'Vehicle: ' + r.vendor.vehicle,
+        'Aadhaar: ' + maskAadhaar(r.vendor.aadhaar),
+        'Documents: Selfie, vehicle photo and RC uploaded (see admin panel)'
+      ]);
+      r.vendor.notified = true;
+    } catch (e) { console.error('Vendor alert failed:', e.message); }
+    vendors.push(r.vendor); saveVendors();
+    return send(res, 200, { ok: true, token: newVendorSession(r.vendor.phone), vendor: vendorPublicView(r.vendor) });
+  }
+  if (req.method === 'POST' && p === '/api/vendor/login') {
+    if (limited('vlogin:' + ip, 8, 300000)) return send(res, 429, { ok: false, error: 'Too many attempts. Please wait a few minutes.' });
+    const d = await readJsonBody(req), phone = clean(d.phone, 10);
+    const v = vendors.find(x => x.phone === phone);
+    if (!v || !checkPwRec(String(d.password || ''), v)) return send(res, 401, { ok: false, error: 'Wrong mobile number or password.' });
+    return send(res, 200, { ok: true, token: newVendorSession(v.phone), vendor: vendorPublicView(v) });
+  }
+  if (p.startsWith('/api/vendor/')) {
+    const v = authVendor(req);
+    if (!v) return send(res, 401, { ok: false, error: 'Please log in as a vendor.' });
+    if (req.method === 'POST' && p === '/api/vendor/logout') {
+      vendorSessions.delete(tokenOf(req)); return send(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && p === '/api/vendor/me') {
+      const rides = v.status === 'approved' ? bookings.slice().reverse().filter(b => b.vendorPhone === v.phone).map(vendorRideView) : [];
+      return send(res, 200, { ok: true, vendor: vendorPublicView(v), bookings: rides });
+    }
+    let vm = /^\/api\/vendor\/files\/(selfie|photo|rc)$/.exec(p);
+    if (vm && req.method === 'GET') {
+      const doc = v.docs && v.docs[vm[1]];
+      if (!doc) return send(res, 404, { ok: false, error: 'File not found.' });
+      return fs.readFile(path.join(FILES_DIR, doc.file), (err, buf) => {
+        if (err) return send(res, 404, { ok: false, error: 'File not found.' });
+        res.writeHead(200, Object.assign({ 'Content-Type': doc.mime, 'Access-Control-Allow-Origin': ALLOW_ORIGIN, 'Cache-Control': 'no-store' }, SEC_HEADERS));
+        res.end(buf);
+      });
+    }
+    vm = /^\/api\/vendor\/bookings\/(TGO-[A-Z0-9]{6})$/.exec(p);
+    if (vm && req.method === 'PATCH') {
+      if (v.status !== 'approved') return send(res, 403, { ok: false, error: 'Your vendor account must be approved first.' });
+      const b = bookings.find(x => x.id === vm[1] && x.vendorPhone === v.phone);
+      if (!b) return send(res, 404, { ok: false, error: 'Assigned booking not found.' });
+      const d = await readJsonBody(req);
+      if (d.status !== 'completed') return send(res, 400, { ok: false, error: 'Vendors can only mark confirmed rides as completed.' });
+      b.status = 'completed'; saveBookings();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { ok: false });
+  }
+
   /* ---- admin: status / setup / login ---- */
   if (req.method === 'GET' && p === '/api/admin/status') {
     return send(res, 200, { setup: !!admin, needsCode: !!SETUP_CODE, local: isLocal(req) });
@@ -496,8 +629,20 @@ async function handle(req, res) {
       const b = bookings.find(x => x.id === m[1]);
       const d = await readJsonBody(req);
       if (!b) return send(res, 404, { ok: false, error: 'Booking not found.' });
-      if (!STATUSES.includes(d.status)) return send(res, 400, { ok: false, error: 'Invalid status.' });
-      b.status = d.status; saveBookings();
+      if (d.status !== undefined) {
+        if (!STATUSES.includes(d.status)) return send(res, 400, { ok: false, error: 'Invalid status.' });
+        b.status = d.status;
+      }
+      if (Object.prototype.hasOwnProperty.call(d, 'vendorPhone')) {
+        const vp = d.vendorPhone == null ? '' : clean(d.vendorPhone, 10);
+        if (!vp) { delete b.vendorPhone; delete b.vendorName; delete b.vendorVehicle; }
+        else {
+          const v = vendors.find(x => x.phone === vp && x.status === 'approved');
+          if (!v) return send(res, 400, { ok: false, error: 'Select an approved vendor to assign.' });
+          b.vendorPhone = v.phone; b.vendorName = v.name; b.vendorVehicle = v.vehicle;
+        }
+      }
+      saveBookings();
       return send(res, 200, { ok: true });
     }
     if (m && req.method === 'DELETE') {
@@ -520,6 +665,35 @@ async function handle(req, res) {
     m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/files\/(aadhaar|licence|photo)$/.exec(p);
     if (m && req.method === 'GET') {
       const b = bookings.find(x => x.id === m[1]), doc = b && b.docs && b.docs[m[2]];
+      if (!doc) return send(res, 404, { ok: false, error: 'File not found.' });
+      return fs.readFile(path.join(FILES_DIR, doc.file), (err, buf) => {
+        if (err) return send(res, 404, { ok: false, error: 'File not found.' });
+        res.writeHead(200, Object.assign({ 'Content-Type': doc.mime, 'Access-Control-Allow-Origin': ALLOW_ORIGIN, 'Cache-Control': 'no-store' }, SEC_HEADERS));
+        res.end(buf);
+      });
+    }
+    /* ---- admin: vendors ---- */
+    if (req.method === 'GET' && p === '/api/admin/vendors') {
+      return send(res, 200, { ok: true, vendors: vendors.slice().reverse().map(v => vendorPublicView(v, true)) });
+    }
+    m = /^\/api\/admin\/vendors\/(\d{10})$/.exec(p);
+    if (m && req.method === 'PATCH') {
+      const v = vendors.find(x => x.phone === m[1]), d = await readJsonBody(req);
+      if (!v) return send(res, 404, { ok: false, error: 'Vendor not found.' });
+      if (!VENDOR_STATUSES.includes(d.status)) return send(res, 400, { ok: false, error: 'Invalid vendor status.' });
+      v.status = d.status; saveVendors();
+      return send(res, 200, { ok: true });
+    }
+    if (m && req.method === 'DELETE') {
+      const v = vendors.find(x => x.phone === m[1]);
+      if (!v) return send(res, 404, { ok: false, error: 'Vendor not found.' });
+      Object.keys(v.docs || {}).forEach(k => { try { fs.unlinkSync(path.join(FILES_DIR, v.docs[k].file)); } catch (e) {} });
+      vendors = vendors.filter(x => x.phone !== v.phone); saveVendors();
+      return send(res, 200, { ok: true });
+    }
+    m = /^\/api\/admin\/vendors\/(\d{10})\/files\/(selfie|photo|rc)$/.exec(p);
+    if (m && req.method === 'GET') {
+      const v = vendors.find(x => x.phone === m[1]), doc = v && v.docs && v.docs[m[2]];
       if (!doc) return send(res, 404, { ok: false, error: 'File not found.' });
       return fs.readFile(path.join(FILES_DIR, doc.file), (err, buf) => {
         if (err) return send(res, 404, { ok: false, error: 'File not found.' });

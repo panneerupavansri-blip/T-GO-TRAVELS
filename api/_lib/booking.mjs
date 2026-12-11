@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 
 export const ADMIN_FILE = 'state/admin.json';
 export const BOOKINGS_PREFIX = 'bookings/';
+export const VENDORS_PREFIX = 'vendors/';
 export const OUTBOX_PREFIX = 'outbox/';
 export const FILES_PREFIX = 'files/';
 
 export const STATUSES = ['new', 'confirmed', 'completed', 'cancelled'];
+export const VENDOR_STATUSES = ['pending', 'approved', 'rejected'];
 export const DOC_TYPES = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -13,6 +15,7 @@ export const DOC_TYPES = {
   'application/pdf': 'pdf'
 };
 export const DOC_KINDS = { aadhaarDoc: 'aadhaar', licenceDoc: 'licence', photo: 'photo' };
+export const VENDOR_DOC_KINDS = { selfieDoc: 'selfie', photoDoc: 'photo', rcDoc: 'rc' };
 export const MAX_DOC_BYTES = 1.5 * 1024 * 1024;
 const SESSION_MS = 12 * 60 * 60 * 1000;
 
@@ -176,6 +179,73 @@ function fmtTime(t) {
   return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM');
 }
 
+export function buildVendor(d) {
+  const name = clean(d.name, 80);
+  const phone = clean(d.phone, 10);
+  const aadhaar = String(d.aadhaar || '').replace(/\D/g, '');
+  const company = clean(d.company, 40);
+  const model = clean(d.model, 40);
+  const vehicle = clean(d.vehicle, 20).toUpperCase();
+  const password = String(d.password || '');
+
+  if (name.length < 2) return { error: 'Please enter your full name (at least 2 characters).' };
+  if (!/^[6-9]\d{9}$/.test(phone)) return { error: 'Please enter a valid 10 digit mobile number.' };
+  if (!/^[2-9]\d{11}$/.test(aadhaar)) return { error: 'Aadhaar number must be 12 digits (cannot start with 0 or 1).' };
+  if (company.length < 2) return { error: 'Please enter the car company.' };
+  if (model.length < 1) return { error: 'Please enter the car model.' };
+  if (vehicle.length < 4) return { error: 'Please enter a valid vehicle number.' };
+  if (password.length < 8) return { error: 'Password must be at least 8 characters.' };
+  if (d.consent !== true) return { error: 'Please accept the verification consent checkbox.' };
+
+  const files = {};
+  for (const k of Object.keys(VENDOR_DOC_KINDS)) {
+    const kind = VENDOR_DOC_KINDS[k];
+    const f = parseDataUrl(d[k]);
+    if (!f) return { error: 'Please upload a valid ' + kind + ' file (under 1.5 MB).' };
+    if ((kind === 'selfie' || kind === 'photo') && f.mime === 'application/pdf') {
+      return { error: 'Vendor and vehicle photos must be images (JPG, PNG, or WebP).' };
+    }
+    files[kind] = f;
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  const vendor = {
+    phone,
+    name,
+    aadhaar,
+    company,
+    model,
+    vehicle,
+    docs: {},
+    consent: true,
+    status: 'pending',
+    notified: false,
+    salt,
+    hash: hashPw(password, salt),
+    sessionEpoch: 1,
+    createdAt: new Date().toISOString()
+  };
+  for (const kind of Object.keys(files)) {
+    const file = 'vendor-' + phone + '-' + kind + '.' + DOC_TYPES[files[kind].mime];
+    vendor.docs[kind] = { file, mime: files[kind].mime };
+  }
+  return { vendor, files };
+}
+
+export const maskAadhaar = a => 'XXXX XXXX ' + String(a || '').slice(-4);
+
+export function vendorMessage(v) {
+  return [
+    '*New T-GO Vendor Registration*',
+    'Name: ' + v.name,
+    'Mobile: ' + v.phone,
+    'Car: ' + v.company + ' ' + v.model,
+    'Vehicle: ' + v.vehicle,
+    'Aadhaar: ' + maskAadhaar(v.aadhaar),
+    'Documents: Selfie, vehicle photo and RC uploaded (see admin panel)'
+  ];
+}
+
 export function bookingMessage(b) {
   const lines = [
     '*New T-GO Booking*',
@@ -287,42 +357,98 @@ export function checkPw(pw, admin) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function sessionSecret(admin) {
+function sessionSecret(record) {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
-  return crypto.createHmac('sha256', 'tgo-session-key').update(admin.hash).digest('hex');
+  return crypto.createHmac('sha256', 'tgo-session-key').update(record.hash).digest('hex');
 }
 
-export function signSession(admin) {
+function signToken(record, role) {
   const payload = {
-    sub: admin.phone,
-    epoch: admin.sessionEpoch || 1,
+    role,
+    sub: record.phone,
+    epoch: record.sessionEpoch || 1,
     exp: Date.now() + SESSION_MS
   };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto.createHmac('sha256', sessionSecret(admin)).update(body).digest('base64url');
+  const sig = crypto.createHmac('sha256', sessionSecret(record)).update(body).digest('base64url');
   return body + '.' + sig;
 }
 
-export function verifySession(token, admin) {
-  if (!token || !admin) return false;
+function verifyToken(token, record, expectedRole) {
+  if (!token || !record) return false;
   const dot = token.indexOf('.');
   if (dot <= 0) return false;
   const body = token.slice(0, dot);
   const sig = token.slice(dot + 1);
-  const expected = crypto.createHmac('sha256', sessionSecret(admin)).update(body).digest('base64url');
+  const expected = crypto.createHmac('sha256', sessionSecret(record)).update(body).digest('base64url');
   const a = Buffer.from(sig, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    if (payload.sub !== admin.phone) return false;
-    if (payload.epoch !== (admin.sessionEpoch || 1)) return false;
+    if (expectedRole === 'admin' && payload.role && payload.role !== 'admin') return false;
+    if (expectedRole === 'vendor' && payload.role !== 'vendor') return false;
+    if (payload.sub !== record.phone) return false;
+    if (payload.epoch !== (record.sessionEpoch || 1)) return false;
     return typeof payload.exp === 'number' && payload.exp > Date.now();
   } catch (e) {
     return false;
   }
 }
 
+export const signSession = admin => signToken(admin, 'admin');
+export const verifySession = (token, admin) => verifyToken(token, admin, 'admin');
+export const signVendorSession = vendor => signToken(vendor, 'vendor');
+export const verifyVendorSession = (token, vendor) => verifyToken(token, vendor, 'vendor');
+
+export function decodeTokenSub(token) {
+  if (!token) return null;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(token.slice(0, dot), 'base64url').toString('utf8'));
+    return { role: payload.role, sub: payload.sub };
+  } catch (e) {
+    return null;
+  }
+}
+
 export function publicView(b) {
   return Object.assign({}, b, { docs: Object.keys(b.docs || {}), notified: !!b.notified });
+}
+
+export function vendorPublicView(v, includeFullAadhaar = false) {
+  const out = {
+    phone: v.phone,
+    name: v.name,
+    aadhaarMasked: maskAadhaar(v.aadhaar),
+    company: v.company,
+    model: v.model,
+    vehicle: v.vehicle,
+    status: v.status || 'pending',
+    docs: Object.keys(v.docs || {}),
+    notified: !!v.notified,
+    createdAt: v.createdAt
+  };
+  if (includeFullAadhaar) out.aadhaar = v.aadhaar;
+  return out;
+}
+
+export function vendorRideView(b) {
+  return {
+    id: b.id,
+    mode: b.mode,
+    trip: b.trip,
+    seats: b.seats,
+    name: b.name,
+    phone: b.phone,
+    pickup: b.pickup,
+    drop: b.drop,
+    date: b.date,
+    time: b.time,
+    retDate: b.retDate,
+    retTime: b.retTime,
+    status: b.status,
+    createdAt: b.createdAt
+  };
 }

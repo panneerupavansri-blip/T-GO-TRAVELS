@@ -6,16 +6,25 @@ import {
   FILES_PREFIX,
   OUTBOX_PREFIX,
   STATUSES,
+  VENDORS_PREFIX,
+  VENDOR_STATUSES,
   bookingMessage,
   buildBooking,
+  buildVendor,
   checkPw,
   clean,
+  decodeTokenSub,
   getEnvConfig,
   hashPw,
   publicView,
   sendWhatsApp,
   signSession,
-  verifySession
+  signVendorSession,
+  vendorMessage,
+  vendorPublicView,
+  vendorRideView,
+  verifySession,
+  verifyVendorSession
 } from './_lib/booking.mjs';
 import {
   deletePaths,
@@ -172,6 +181,112 @@ async function handle(request) {
     }
   }
 
+  /* ---- public: vendor register & login ---- */
+  if (method === 'POST' && p === '/api/vendor/register') {
+    if (limited('vreg:' + ip, 10, 600000)) {
+      return json(429, { ok: false, error: 'Too many registration attempts. Please try again later.' });
+    }
+    const payload = await readBodyJson(request, 4.4 * 1024 * 1024);
+    const r = buildVendor(payload);
+    if (r.error) return json(400, { ok: false, error: r.error });
+
+    const existing = await readJson(VENDORS_PREFIX + r.vendor.phone + '.json', null);
+    if (existing) {
+      return json(409, { ok: false, error: 'An account with this mobile number already exists. Please log in.' });
+    }
+
+    await Promise.all(
+      Object.keys(r.files).map(kind =>
+        putBinary(FILES_PREFIX + r.vendor.docs[kind].file, r.files[kind].buf, r.files[kind].mime)
+      )
+    );
+    try {
+      await sendWhatsApp(vendorMessage(r.vendor));
+      r.vendor.notified = true;
+    } catch (e) {
+      console.error('Vendor registration alert failed:', e.message);
+    }
+    await writeJson(VENDORS_PREFIX + r.vendor.phone + '.json', r.vendor);
+    return json(200, { ok: true, token: signVendorSession(r.vendor), vendor: vendorPublicView(r.vendor) });
+  }
+
+  if (method === 'POST' && p === '/api/vendor/login') {
+    if (limited('vlogin:' + ip, 8, 300000)) {
+      return json(429, { ok: false, error: 'Too many attempts. Please wait a few minutes.' });
+    }
+    const d = await readBodyJson(request);
+    const phone = clean(d.phone, 10);
+    const vendor = /^\d{10}$/.test(phone) ? await readJson(VENDORS_PREFIX + phone + '.json', null) : null;
+    if (!vendor || !checkPw(String(d.password || ''), vendor)) {
+      return json(401, { ok: false, error: 'Wrong mobile number or password.' });
+    }
+    return json(200, { ok: true, token: signVendorSession(vendor), vendor: vendorPublicView(vendor) });
+  }
+
+  /* ---- vendor authenticated routes ---- */
+  if (p.startsWith('/api/vendor/')) {
+    const tok = tokenOf(request);
+    const sub = decodeTokenSub(tok);
+    const vendor = sub && sub.role === 'vendor' && /^\d{10}$/.test(String(sub.sub || ''))
+      ? await readJson(VENDORS_PREFIX + sub.sub + '.json', null)
+      : null;
+    if (!verifyVendorSession(tok, vendor)) {
+      return json(401, { ok: false, error: 'Please log in as a vendor.' });
+    }
+
+    if (method === 'POST' && p === '/api/vendor/logout') {
+      vendor.sessionEpoch = (vendor.sessionEpoch || 1) + 1;
+      await writeJson(VENDORS_PREFIX + vendor.phone + '.json', vendor);
+      return json(200, { ok: true });
+    }
+
+    if (method === 'GET' && p === '/api/vendor/me') {
+      let rides = [];
+      if (vendor.status === 'approved') {
+        const blobs = await listPrefix(BOOKINGS_PREFIX);
+        const loaded = await mapConcurrent(blobs, 10, b => readJson(b.pathname, null));
+        rides = loaded
+          .filter(b => b && b.vendorPhone === vendor.phone)
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+          .map(vendorRideView);
+      }
+      return json(200, { ok: true, vendor: vendorPublicView(vendor), bookings: rides });
+    }
+
+    let vm = /^\/api\/vendor\/files\/(selfie|photo|rc)$/.exec(p);
+    if (vm && method === 'GET') {
+      const doc = vendor.docs && vendor.docs[vm[1]];
+      if (!doc) return json(404, { ok: false, error: 'File not found.' });
+      const file = await getBinary(FILES_PREFIX + doc.file);
+      if (!file) return json(404, { ok: false, error: 'File not found.' });
+      return new Response(file.stream, {
+        status: 200,
+        headers: Object.assign(
+          { 'Content-Type': doc.mime || file.contentType, 'Cache-Control': 'no-store' },
+          corsHeaders()
+        )
+      });
+    }
+
+    vm = /^\/api\/vendor\/bookings\/(TGO-[A-Z0-9]{6})$/.exec(p);
+    if (vm && method === 'PATCH') {
+      if (vendor.status !== 'approved') {
+        return json(403, { ok: false, error: 'Your vendor account must be approved first.' });
+      }
+      const b = await readJson(BOOKINGS_PREFIX + vm[1] + '.json', null);
+      if (!b || b.vendorPhone !== vendor.phone) {
+        return json(404, { ok: false, error: 'Assigned booking not found.' });
+      }
+      const d = await readBodyJson(request);
+      if (d.status !== 'completed') return json(400, { ok: false, error: 'Vendors can only mark confirmed rides as completed.' });
+      b.status = 'completed';
+      await writeJson(BOOKINGS_PREFIX + b.id + '.json', b);
+      return json(200, { ok: true });
+    }
+
+    return json(404, { ok: false });
+  }
+
   /* ---- admin: status / setup / login ---- */
   if (method === 'GET' && p === '/api/admin/status') {
     const admin = await readJson(ADMIN_FILE, null);
@@ -239,8 +354,26 @@ async function handle(request) {
       const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
       const d = await readBodyJson(request);
       if (!b) return json(404, { ok: false, error: 'Booking not found.' });
-      if (!STATUSES.includes(d.status)) return json(400, { ok: false, error: 'Invalid status.' });
-      b.status = d.status;
+      if (d.status !== undefined) {
+        if (!STATUSES.includes(d.status)) return json(400, { ok: false, error: 'Invalid status.' });
+        b.status = d.status;
+      }
+      if (Object.prototype.hasOwnProperty.call(d, 'vendorPhone')) {
+        const vp = d.vendorPhone == null ? '' : clean(d.vendorPhone, 10);
+        if (!vp) {
+          delete b.vendorPhone;
+          delete b.vendorName;
+          delete b.vendorVehicle;
+        } else {
+          const v = /^\d{10}$/.test(vp) ? await readJson(VENDORS_PREFIX + vp + '.json', null) : null;
+          if (!v || v.status !== 'approved') {
+            return json(400, { ok: false, error: 'Select an approved vendor to assign.' });
+          }
+          b.vendorPhone = v.phone;
+          b.vendorName = v.name;
+          b.vendorVehicle = v.vehicle;
+        }
+      }
       await writeJson(BOOKINGS_PREFIX + b.id + '.json', b);
       return json(200, { ok: true });
     }
@@ -270,6 +403,55 @@ async function handle(request) {
     if (m && method === 'GET') {
       const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
       const doc = b && b.docs && b.docs[m[2]];
+      if (!doc) return json(404, { ok: false, error: 'File not found.' });
+      const file = await getBinary(FILES_PREFIX + doc.file);
+      if (!file) return json(404, { ok: false, error: 'File not found.' });
+      return new Response(file.stream, {
+        status: 200,
+        headers: Object.assign(
+          { 'Content-Type': doc.mime || file.contentType, 'Cache-Control': 'no-store' },
+          corsHeaders()
+        )
+      });
+    }
+
+    /* ---- admin: vendors management ---- */
+    if (method === 'GET' && p === '/api/admin/vendors') {
+      const blobs = await listPrefix(VENDORS_PREFIX);
+      const loaded = await mapConcurrent(blobs, 10, b => readJson(b.pathname, null));
+      const list = loaded
+        .filter(Boolean)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .map(v => vendorPublicView(v, true));
+      return json(200, { ok: true, vendors: list });
+    }
+
+    m = /^\/api\/admin\/vendors\/(\d{10})$/.exec(p);
+    if (m && method === 'PATCH') {
+      const v = await readJson(VENDORS_PREFIX + m[1] + '.json', null);
+      const d = await readBodyJson(request);
+      if (!v) return json(404, { ok: false, error: 'Vendor not found.' });
+      if (!VENDOR_STATUSES.includes(d.status)) return json(400, { ok: false, error: 'Invalid vendor status.' });
+      v.status = d.status;
+      await writeJson(VENDORS_PREFIX + v.phone + '.json', v);
+      return json(200, { ok: true });
+    }
+
+    if (m && method === 'DELETE') {
+      const v = await readJson(VENDORS_PREFIX + m[1] + '.json', null);
+      if (!v) return json(404, { ok: false, error: 'Vendor not found.' });
+      const toDelete = [VENDORS_PREFIX + v.phone + '.json'];
+      Object.keys(v.docs || {}).forEach(k => {
+        if (v.docs[k] && v.docs[k].file) toDelete.push(FILES_PREFIX + v.docs[k].file);
+      });
+      await deletePaths(toDelete);
+      return json(200, { ok: true });
+    }
+
+    m = /^\/api\/admin\/vendors\/(\d{10})\/files\/(selfie|photo|rc)$/.exec(p);
+    if (m && method === 'GET') {
+      const v = await readJson(VENDORS_PREFIX + m[1] + '.json', null);
+      const doc = v && v.docs && v.docs[m[2]];
       if (!doc) return json(404, { ok: false, error: 'File not found.' });
       const file = await getBinary(FILES_PREFIX + doc.file);
       if (!file) return json(404, { ok: false, error: 'File not found.' });

@@ -55,9 +55,10 @@ h1{font-size:clamp(2rem,6vw,3.4rem);line-height:1.1;margin-bottom:12px}
 .tab.active{opacity:1;border-bottom-color:var(--accent)}
 form{display:none;flex-direction:column;gap:12px}
 form.active{display:flex}
-label{font-size:.9rem;font-weight:600;display:flex;flex-direction:column;gap:5px}
+label{font-size:.9rem;font-weight:600;display:flex;flex-direction:column;gap:5px;min-width:0}
 input,select{font:inherit;font-size:max(1rem,1em);padding:11px 12px;border-radius:10px;border:1px solid var(--line);
-      background:transparent;color:var(--text)}
+      background:transparent;color:var(--text);width:100%;max-width:100%;min-width:0}
+input[type="checkbox"],input[type="radio"]{width:auto}
 select{background:var(--card)}
 input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .msg{min-height:1.2em;font-size:.9rem;color:var(--err)}
@@ -89,7 +90,9 @@ input[type=file]{padding:8px;font-size:.85rem}
 .check{flex-direction:row;align-items:flex-start;gap:8px;font-weight:400;font-size:.82rem}
 .check input{margin-top:3px;flex:none}
 .pill{display:inline-block;border-radius:999px;padding:3px 12px;font-size:.78rem;font-weight:700;color:#fff}
-.pill.pending{background:#e6a100}
+.pill.pending{background:#e6a100;color:#14110a}
+.pill.approved{background:#1e9e4a}
+.pill.rejected{background:#d93025}
 .sm{font:inherit;font-size:.8rem;font-weight:700;border-radius:999px;padding:5px 11px;cursor:pointer;
     border:1px solid var(--accent-ink);background:transparent;color:var(--accent-ink);margin:0 4px 4px 0}
 .sm.ok{background:#1e9e4a;border-color:#1e9e4a;color:#fff}
@@ -113,10 +116,10 @@ input[type=file]{padding:8px;font-size:.85rem}
 }
 @media (max-width:640px){
   header{flex-wrap:wrap;gap:8px}
-  .right{gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
-  header nav{gap:12px;font-size:.92rem;align-items:center;flex-wrap:wrap}
-  #logoSlot{width:98px}
-  .auth button{padding:7px 12px;font-size:.88rem}
+  .right{gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+  header nav{gap:10px;font-size:.88rem;align-items:center;flex-wrap:wrap}
+  #logoSlot{width:84px}
+  .auth button{padding:7px 12px;font-size:.86rem}
   main{padding:calc(var(--hh,68px) + 18px) 14px calc(44px + env(safe-area-inset-bottom,0px))}
   #viewer{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:92dvh}
   #viewer .vbox{padding:12px;max-height:92dvh}
@@ -124,6 +127,7 @@ input[type=file]{padding:8px;font-size:.85rem}
   .adminhead{align-items:flex-start}
   .adminactions{width:100%;justify-content:flex-start;flex-wrap:wrap}
   .toolbar input{flex:1 1 100%}
+  .twocol{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){ header,main{transition:none} }
 
@@ -325,15 +329,24 @@ body[data-view="services"]{background:#0c1024}
 /* ================= Admin area ================= */
 [hidden]{display:none !important}
 body[data-view="admin"] main{max-width:1280px}
-.adminwrap{max-width:1240px;margin:0 auto}
-.adminbox{max-width:420px;margin:24px auto;background:var(--card);color:var(--text);border:1px solid var(--line);
+.adminwrap{max-width:1240px;margin:0 auto;min-width:0}
+.adminbox{max-width:420px;width:100%;margin:24px auto;background:var(--card);color:var(--text);border:1px solid var(--line);
   border-radius:16px;padding:26px 24px;box-shadow:0 14px 40px rgba(255,170,0,.15)}
 .adminbox h2{margin-bottom:12px}
 .adminnote{font-size:.88rem;opacity:.8}
 .adminbox .adminnote{margin-bottom:12px;background:rgba(255,170,0,.1);padding:8px 10px;border-radius:8px;opacity:1}
 .adminhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
 .adminactions{display:flex;align-items:center;gap:12px}
-#adminTable p{margin-top:14px}
+#adminTable p,#adminVendorTable p,#vRides p{margin-top:14px}
+.admin-tabs{max-width:340px;margin:10px 0 14px}
+.vendorbox{max-width:520px}
+.twocol{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.vcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:12px 0 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.vcard-item{display:flex;flex-direction:column;gap:4px}
+.vcard-label{font-size:.78rem;opacity:.7;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+.vcard-val{font-size:.96rem;font-weight:600}
+.sechead{margin:16px 0 8px;font-size:1.15rem}
+.assignsel{padding:6px 10px;font-size:.86rem;width:auto;min-width:140px;max-width:210px}
 
 /* ================= Privacy policy + footer ================= */
 .policy{max-width:800px;margin:0 auto;color:var(--text);line-height:1.65}

@@ -12,6 +12,7 @@ const ASSETS = [
   'places.js',
   'privacy.js',
   'booking.js',
+  'vendor.js',
   'admin.js',
   'router.js',
   'logo.png',

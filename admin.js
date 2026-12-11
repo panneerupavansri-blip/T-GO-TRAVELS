@@ -4,16 +4,20 @@
 (function () {
   const $ = id => document.getElementById(id);
   const TOKEN_KEY = 'tgo_admin_token';
-  const DOC_LABEL = { aadhaar: 'Aadhaar', licence: 'Licence', photo: 'Photo' };
-  const DOC_EXT = { 'application/pdf': '.pdf', 'image/png': '.png', 'image/webp': '.webp', 'image/jpeg': '.jpg' };
+  const DOC_LABEL = { aadhaar: 'Aadhaar', licence: 'Licence', photo: 'Photo', selfie: 'Selfie', rc: 'RC' };
   const STATUS_LABEL = { new: 'New', confirmed: 'Confirmed', completed: 'Completed', cancelled: 'Cancelled' };
+  const VENDOR_STATUS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
 
   let token = null;
   try { token = sessionStorage.getItem(TOKEN_KEY); } catch (e) {}
   let authMode = 'login';           // login | setup | closed
   let needsCode = false;
-  let timer = null, armed = null, bookings = [];
+  let timer = null, armed = null, armedVendor = null;
+  let bookings = [], vendors = [];
   let filterQ = '', filterStatus = 'all';
+  let vendorFilterQ = '', vendorFilterStatus = 'all';
+  let adminTab = 'bookings';
+  const revealedAadhaar = new Set();
 
   /* ---------- small helpers ---------- */
   function el(tag, text, cls) {
@@ -79,7 +83,8 @@
   }
   function chrome() {                                 // Admin link + Logout are visible to the admin only
     $('navAdmin').style.display = token ? '' : 'none';
-    $('logoutBtn').style.display = token ? '' : 'none';
+    $('logoutBtn').style.display = (token && location.hash !== '#vendor') ? '' : 'none';
+    window.dispatchEvent(new Event('tgo-chrome'));
   }
 
   /* ---------- admin register / login (tabs) ---------- */
@@ -185,21 +190,37 @@
     } finally { btn.disabled = false; }
   });
 
-  /* ---------- bookings panel ---------- */
+  /* ---------- admin panel (bookings + vendors) ---------- */
+  function setAdminTab(tab) {
+    adminTab = tab === 'vendors' ? 'vendors' : 'bookings';
+    $('adminTabBookings').classList.toggle('active', adminTab === 'bookings');
+    $('adminTabVendors').classList.toggle('active', adminTab === 'vendors');
+    $('adminBookingsPane').hidden = adminTab !== 'bookings';
+    $('adminVendorsPane').hidden = adminTab !== 'vendors';
+  }
+  $('adminTabBookings').onclick = () => setAdminTab('bookings');
+  $('adminTabVendors').onclick = () => setAdminTab('vendors');
+
   function openPanel() {
     $('adminAuth').hidden = true;
     $('adminPanel').hidden = false;
+    setAdminTab(adminTab);
     loadBookings();
     startTimer();
   }
   async function loadBookings() {
     try {
-      const d = await apiJson('/api/admin/bookings');
-      bookings = d.bookings || [];
+      const [bd, vd] = await Promise.all([
+        apiJson('/api/admin/bookings'),
+        apiJson('/api/admin/vendors')
+      ]);
+      bookings = bd.bookings || [];
+      vendors = vd.vendors || [];
       $('adminMsg').textContent = '';
       const now = new Date();
       $('adminUpdated').textContent = 'Updated ' + fmtTime(now.getHours() + ':' + now.getMinutes());
       render();
+      renderVendors();
     } catch (e) {
       if (e.auth) return showAuth();
       $('adminMsg').textContent = e.message;
@@ -223,16 +244,17 @@
     const list = bookings.filter(b => {
       if (filterStatus !== 'all' && b.status !== filterStatus) return false;
       if (!term) return true;
-      return [b.id, b.name, b.phone, b.pickup, b.drop].join(' ').toLowerCase().includes(term);
+      return [b.id, b.name, b.phone, b.pickup, b.drop, b.vendorName, b.vendorVehicle].join(' ').toLowerCase().includes(term);
     });
     if (!list.length) { box.appendChild(el('p', 'No matching bookings.')); return; }
 
+    const approvedVendors = vendors.filter(v => v.status === 'approved');
     const wrap = el('div', null, 'tablewrap');
     wrap.tabIndex = 0;
     wrap.setAttribute('role', 'region');
     wrap.setAttribute('aria-label', 'Bookings');
     const tb = el('table');
-    const cols = ['ID', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'When', 'Trip', 'Return', 'Seats', 'Documents', 'Status', 'Alert', 'Action'];
+    const cols = ['ID', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'When', 'Trip', 'Return', 'Seats', 'Documents', 'Vendor', 'Status', 'Alert', 'Action'];
     const thead = el('thead');
     const head = el('tr');
     cols.forEach(h => { const th = el('th', h); th.scope = 'col'; head.appendChild(th); });
@@ -258,15 +280,39 @@
       const docs = el('td');
       docs.dataset.label = 'Documents';
       if (b.docs && b.docs.length) {
-        const box = el('div', null, 'cellvals');
+        const dbox = el('div', null, 'cellvals');
         b.docs.forEach(kind => {
           const x = el('button', DOC_LABEL[kind] || kind, 'sm'); x.type = 'button';
-          x.onclick = () => viewDoc(b.id, kind);
-          box.appendChild(x);
+          x.onclick = () => viewDoc('/api/admin/bookings/' + b.id + '/files/' + kind, b.id + '-' + kind, DOC_LABEL[kind]);
+          dbox.appendChild(x);
         });
-        docs.appendChild(box);
+        docs.appendChild(dbox);
       } else docs.textContent = '-';
       r.appendChild(docs);
+
+      const vTd = el('td');
+      vTd.dataset.label = 'Vendor';
+      if (approvedVendors.length || b.vendorPhone) {
+        const sel = el('select', null, 'assignsel');
+        sel.setAttribute('aria-label', 'Assign vendor for ' + b.id);
+        const noneOpt = el('option', 'Unassigned'); noneOpt.value = ''; sel.appendChild(noneOpt);
+        approvedVendors.forEach(v => {
+          const opt = el('option', v.name + ' (' + v.vehicle + ')');
+          opt.value = v.phone;
+          sel.appendChild(opt);
+        });
+        if (b.vendorPhone && !approvedVendors.some(v => v.phone === b.vendorPhone)) {
+          const curOpt = el('option', (b.vendorName || b.vendorPhone) + (b.vendorVehicle ? ' (' + b.vendorVehicle + ')' : ''));
+          curOpt.value = b.vendorPhone;
+          sel.appendChild(curOpt);
+        }
+        sel.value = b.vendorPhone || '';
+        sel.onchange = () => assignVendor(b.id, sel.value);
+        vTd.appendChild(sel);
+      } else {
+        vTd.textContent = '-';
+      }
+      r.appendChild(vTd);
 
       const st = el('td');
       st.dataset.label = 'Status';
@@ -311,6 +357,136 @@
     if (prevScroll) wrap.scrollLeft = prevScroll;
   }
 
+  function renderVendors() {
+    const count = s => vendors.filter(v => (v.status || 'pending') === s).length;
+    const pendingCount = count('pending');
+    $('adminTabVendors').textContent = pendingCount ? 'Vendors (' + pendingCount + ')' : 'Vendors';
+    $('adminVendorCounts').textContent = 'Total: ' + vendors.length + '   |   Pending: ' + pendingCount +
+      '   |   Approved: ' + count('approved') + '   |   Rejected: ' + count('rejected');
+
+    const tools = $('vendorTools');
+    if (tools) tools.hidden = !vendors.length;
+
+    const box = $('adminVendorTable');
+    const prevWrap = box.querySelector('.tablewrap');
+    const prevScroll = prevWrap ? prevWrap.scrollLeft : 0;
+    box.innerHTML = '';
+    if (!vendors.length) { box.appendChild(el('p', 'No vendors registered yet.')); return; }
+
+    const term = vendorFilterQ.trim().toLowerCase();
+    const list = vendors.filter(v => {
+      if (vendorFilterStatus !== 'all' && (v.status || 'pending') !== vendorFilterStatus) return false;
+      if (!term) return true;
+      return [v.name, v.phone, v.vehicle, v.company, v.model].join(' ').toLowerCase().includes(term);
+    });
+    if (!list.length) { box.appendChild(el('p', 'No matching vendors.')); return; }
+
+    const wrap = el('div', null, 'tablewrap');
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', 'Vendors');
+    const tb = el('table');
+    const cols = ['Name', 'Mobile', 'Aadhaar', 'Car', 'Vehicle', 'Documents', 'Status', 'Action'];
+    const thead = el('thead');
+    const head = el('tr');
+    cols.forEach(h => { const th = el('th', h); th.scope = 'col'; head.appendChild(th); });
+    thead.appendChild(head);
+    tb.appendChild(thead);
+
+    const tbody = el('tbody');
+    const fmtAadhaar = a => String(a || '').replace(/(\d{4})(?=\d)/g, '$1 ');
+    list.forEach(v => {
+      const st = v.status || 'pending';
+      const r = el('tr');
+      [v.name, v.phone].forEach((val, idx) => {
+        const td = el('td', val); td.dataset.label = cols[idx]; r.appendChild(td);
+      });
+
+      const aTd = el('td');
+      aTd.dataset.label = 'Aadhaar';
+      const aBox = el('div', null, 'cellvals');
+      const showFull = revealedAadhaar.has(v.phone) && v.aadhaar;
+      aBox.appendChild(el('span', showFull ? fmtAadhaar(v.aadhaar) : (v.aadhaarMasked || 'XXXX XXXX')));
+      if (v.aadhaar) {
+        const eye = el('button', showFull ? 'Hide' : 'Show', 'sm'); eye.type = 'button';
+        eye.onclick = () => {
+          if (revealedAadhaar.has(v.phone)) revealedAadhaar.delete(v.phone);
+          else revealedAadhaar.add(v.phone);
+          renderVendors();
+        };
+        aBox.appendChild(eye);
+      }
+      aTd.appendChild(aBox);
+      r.appendChild(aTd);
+
+      const carTd = el('td', ((v.company || '') + ' ' + (v.model || '')).trim() || '-');
+      carTd.dataset.label = 'Car'; r.appendChild(carTd);
+      const vehTd = el('td', v.vehicle); vehTd.dataset.label = 'Vehicle'; r.appendChild(vehTd);
+
+      const docs = el('td');
+      docs.dataset.label = 'Documents';
+      if (v.docs && v.docs.length) {
+        const dbox = el('div', null, 'cellvals');
+        v.docs.forEach(kind => {
+          const x = el('button', DOC_LABEL[kind] || kind, 'sm'); x.type = 'button';
+          x.onclick = () => viewDoc('/api/admin/vendors/' + v.phone + '/files/' + kind, 'vendor-' + v.phone + '-' + kind, DOC_LABEL[kind]);
+          dbox.appendChild(x);
+        });
+        docs.appendChild(dbox);
+      } else docs.textContent = '-';
+      r.appendChild(docs);
+
+      const stTd = el('td');
+      stTd.dataset.label = 'Status';
+      stTd.appendChild(el('span', VENDOR_STATUS[st] || st, 'pill ' + st));
+      r.appendChild(stTd);
+
+      const act = el('td', null, 'acts');
+      act.dataset.label = 'Action';
+      const actBox = el('div', null, 'cellvals');
+      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; actBox.appendChild(x); };
+      if (st !== 'approved') mk('Approve', 'ok', () => setVendorStatus(v.phone, 'approved'));
+      if (st !== 'rejected') mk('Reject',  'no', () => setVendorStatus(v.phone, 'rejected'));
+      if (st !== 'pending')  mk('Pending', '',   () => setVendorStatus(v.phone, 'pending'));
+      mk(armedVendor === v.phone ? 'Sure? Delete' : 'Delete', 'danger', () => {
+        if (armedVendor === v.phone) return removeVendor(v.phone);
+        armedVendor = v.phone; renderVendors();
+      });
+      act.appendChild(actBox);
+      r.appendChild(act);
+      tbody.appendChild(r);
+    });
+    tb.appendChild(tbody);
+    wrap.appendChild(tb);
+    box.appendChild(wrap);
+    if (prevScroll) wrap.scrollLeft = prevScroll;
+  }
+
+  async function assignVendor(id, vendorPhone) {
+    try {
+      await apiJson('/api/admin/bookings/' + id, {
+        method: 'PATCH',
+        body: JSON.stringify({ vendorPhone: vendorPhone || null })
+      });
+      loadBookings();
+    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+  async function setVendorStatus(phone, status) {
+    try {
+      await apiJson('/api/admin/vendors/' + phone, { method: 'PATCH', body: JSON.stringify({ status }) });
+      armedVendor = null;
+      loadBookings();
+    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+  async function removeVendor(phone) {
+    try {
+      await apiJson('/api/admin/vendors/' + phone, { method: 'DELETE' });
+      armedVendor = null;
+      revealedAadhaar.delete(phone);
+      loadBookings();
+    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+
   async function setStatus(id, status) {
     try {
       await apiJson('/api/admin/bookings/' + id, { method: 'PATCH', body: JSON.stringify({ status }) });
@@ -344,16 +520,27 @@
       const s = String(v == null ? '' : v);
       return '"' + (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"';
     };
-    const rows = [['ID', 'Created', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'Pickup date', 'Pickup time',
-                   'Trip', 'Return date', 'Return time', 'Seats', 'Status', 'Documents']];
-    bookings.forEach(b => rows.push([b.id, b.createdAt, b.mode === 'rent' ? 'Rent' : 'Self Drive', b.name, b.phone, b.pickup, b.drop,
-      fmtDate(b.date), fmtTime(b.time), b.trip === 'round' ? 'Round trip' : 'One way',
-      b.trip === 'round' ? fmtDate(b.retDate) : '', b.trip === 'round' ? fmtTime(b.retTime) : '',
-      b.seats, b.status, (b.docs || []).join(' / ')]));
+    let rows, filename;
+    if (adminTab === 'vendors') {
+      rows = [['Name', 'Mobile', 'Aadhaar (masked)', 'Car', 'Vehicle', 'Status', 'Created']];
+      vendors.forEach(v => rows.push([
+        v.name, v.phone, v.aadhaarMasked, ((v.company || '') + ' ' + (v.model || '')).trim(),
+        v.vehicle, v.status || 'pending', v.createdAt
+      ]));
+      filename = 'tgo-vendors-' + new Date().toISOString().slice(0, 10) + '.csv';
+    } else {
+      rows = [['ID', 'Created', 'Service', 'Customer', 'Mobile', 'Pickup', 'Drop', 'Pickup date', 'Pickup time',
+               'Trip', 'Return date', 'Return time', 'Seats', 'Assigned vendor', 'Status', 'Documents']];
+      bookings.forEach(b => rows.push([b.id, b.createdAt, b.mode === 'rent' ? 'Rent' : 'Self Drive', b.name, b.phone, b.pickup, b.drop,
+        fmtDate(b.date), fmtTime(b.time), b.trip === 'round' ? 'Round trip' : 'One way',
+        b.trip === 'round' ? fmtDate(b.retDate) : '', b.trip === 'round' ? fmtTime(b.retTime) : '',
+        b.seats, b.vendorName ? (b.vendorName + ' (' + b.vendorVehicle + ')') : '', b.status, (b.docs || []).join(' / ')]));
+      filename = 'tgo-bookings-' + new Date().toISOString().slice(0, 10) + '.csv';
+    }
     const blob = new Blob(['\uFEFF' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'tgo-bookings-' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -367,77 +554,55 @@
     catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
   }
 
-  /* ---------- document viewer (native <dialog>) ---------- */
-  const viewer = $('viewer');
-  let viewerUrl = null;
-  function cleanupViewer() {
-    if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
-    $('viewerBody').innerHTML = '';
-  }
-  function closeViewer() {
-    if (viewer.open) viewer.close();
-    else cleanupViewer();
-  }
-  async function viewDoc(id, kind) {
+  /* ---------- document viewer ---------- */
+  async function viewDoc(urlPath, filename, altText) {
     try {
-      const res = await api('/api/admin/bookings/' + id + '/files/' + kind);
+      const res = await api(urlPath);
       if (res.status === 401) { setToken(null); return showAuth(); }
       if (!res.ok) throw new Error('Could not load the document.');
       const blob = await res.blob();
-      cleanupViewer();
-      viewerUrl = URL.createObjectURL(blob);
-      const body = $('viewerBody');
-      if (blob.type === 'application/pdf') {
-        const f = document.createElement('iframe'); f.src = viewerUrl; f.title = DOC_LABEL[kind] || 'Document'; body.appendChild(f);
-      } else {
-        const i = document.createElement('img'); i.src = viewerUrl; i.alt = DOC_LABEL[kind] || 'Document'; body.appendChild(i);
-      }
-      const a = el('a', 'Download', 'sm dl');
-      a.href = viewerUrl; a.download = id + '-' + kind + (DOC_EXT[blob.type] || '.jpg');
-      body.appendChild(a);
-      viewer.showModal();
+      window.TGOViewer.open(blob, filename, altText);
     } catch (e) { $('adminMsg').textContent = e.message; }
-  }
-  $('closeViewer').onclick = closeViewer;
-  viewer.addEventListener('close', cleanupViewer);
-  if (!('closedBy' in HTMLDialogElement.prototype)) {
-    const outside = (e, dlg) => {
-      const r = dlg.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-    let pressedOutside = false;
-    viewer.addEventListener('pointerdown', e => { pressedOutside = outside(e, viewer); });
-    viewer.addEventListener('pointerup', e => { if (pressedOutside && outside(e, viewer)) viewer.close(); });
   }
 
   /* ---------- auto refresh, logout, routing ---------- */
   function startTimer() {
     stopTimer();
     timer = setInterval(() => {
-      if (token && location.hash === '#admin' && !document.hidden && !armed && !viewer.open) loadBookings();
+      const viewer = $('viewer');
+      if (token && location.hash === '#admin' && !document.hidden && !armed && !armedVendor && (!viewer || !viewer.open)) {
+        loadBookings();
+      }
     }, 20000);
   }
   function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
 
   if ($('adminSearch')) $('adminSearch').addEventListener('input', e => { filterQ = e.target.value; render(); });
   if ($('adminFilter')) $('adminFilter').addEventListener('change', e => { filterStatus = e.target.value; render(); });
+  if ($('vendorSearch')) $('vendorSearch').addEventListener('input', e => { vendorFilterQ = e.target.value; renderVendors(); });
+  if ($('vendorFilter')) $('vendorFilter').addEventListener('change', e => { vendorFilterStatus = e.target.value; renderVendors(); });
   $('adminRefresh').onclick = loadBookings;
   $('adminExport').onclick = exportCsv;
   $('logoutBtn').onclick = async () => {
     try { await api('/api/admin/logout', { method: 'POST' }); } catch (e) {}
-    setToken(null); stopTimer(); armed = null; bookings = [];
-    filterQ = ''; filterStatus = 'all';
+    setToken(null); stopTimer(); armed = null; armedVendor = null; bookings = []; vendors = [];
+    filterQ = ''; filterStatus = 'all'; vendorFilterQ = ''; vendorFilterStatus = 'all';
     if ($('adminSearch')) $('adminSearch').value = '';
     if ($('adminFilter')) $('adminFilter').value = 'all';
+    if ($('vendorSearch')) $('vendorSearch').value = '';
+    if ($('vendorFilter')) $('vendorFilter').value = 'all';
     if ($('adminTools')) $('adminTools').hidden = true;
+    if ($('vendorTools')) $('vendorTools').hidden = true;
     $('adminNotice').hidden = true;
     $('adminTable').innerHTML = '';
-    closeViewer();
+    $('adminVendorTable').innerHTML = '';
+    window.TGOViewer.close();
     location.hash = '#home';
   };
 
   function route() {
-    if (location.hash !== '#admin') { stopTimer(); armed = null; return; }
+    chrome();
+    if (location.hash !== '#admin') { stopTimer(); armed = null; armedVendor = null; return; }
     if (token) openPanel(); else showAuth();
   }
   window.addEventListener('hashchange', route);

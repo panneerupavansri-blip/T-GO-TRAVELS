@@ -31,6 +31,7 @@
     <nav id="mainNav">
       <a href="#home" data-view="home">Home</a>
       <a href="#services" data-view="services" class="nav-cta">Services</a>
+      <a href="#vendor" data-view="vendor" id="navVendor">Vendor</a>
       <a href="#admin" data-view="admin" id="navAdmin" style="display:none">Admin</a>
     </nav>
     <div class="auth">
@@ -340,6 +341,96 @@
     </article>
   </section>
 
+  <!-- ================= VENDOR ================= -->
+  <section id="view-vendor" class="view" hidden>
+    <div class="adminwrap">
+
+      <div id="vendorAuth" class="adminbox vendorbox" hidden>
+        <h2>Vendor Portal</h2>
+        <div class="tabs">
+          <button class="tab active" id="vTabLogin" type="button">Login</button>
+          <button class="tab" id="vTabRegister" type="button">Register</button>
+        </div>
+        <form id="vLoginForm" class="active" novalidate>
+          <label>Mobile number
+            <input type="tel" id="vlPhone" inputmode="numeric" maxlength="10" placeholder="10 digits" autocomplete="username">
+          </label>
+          <label>Password
+            <input type="password" id="vlPass" autocomplete="current-password">
+          </label>
+          <div class="msg" id="vlMsg" role="alert"></div>
+          <button class="submit" id="vlSubmit" type="submit">Login</button>
+        </form>
+
+        <form id="vRegForm" novalidate>
+          <label>Full name
+            <input type="text" id="vrName" autocomplete="name">
+          </label>
+          <label>Mobile number
+            <input type="tel" id="vrPhone" inputmode="numeric" maxlength="10" placeholder="10 digits" autocomplete="tel">
+          </label>
+          <label>Aadhaar number
+            <input type="text" id="vrAadhaar" inputmode="numeric" maxlength="14" placeholder="1234 5678 9012" autocomplete="off">
+          </label>
+          <div class="twocol">
+            <label>Car company
+              <input type="text" id="vrCompany" placeholder="e.g. Maruti, Toyota">
+            </label>
+            <label>Car model
+              <input type="text" id="vrModel" placeholder="e.g. Dzire, Innova">
+            </label>
+          </div>
+          <label>Vehicle number
+            <input type="text" id="vrVehicle" placeholder="e.g. AP09AB1234" autocapitalize="characters">
+          </label>
+          <label>Your photo
+            <input type="file" id="vrSelfie" accept="image/*" aria-describedby="vrSelfieHelp">
+            <span class="file-help" id="vrSelfieHelp">Clear photo of your face</span>
+            <img id="vrSelfieThumb" class="thumb" alt="Vendor photo preview">
+          </label>
+          <label>Vehicle photo
+            <input type="file" id="vrPhoto" accept="image/*" aria-describedby="vrPhotoHelp">
+            <span class="file-help" id="vrPhotoHelp">Front/side photo showing number plate</span>
+            <img id="vrPhotoThumb" class="thumb" alt="Vehicle photo preview">
+          </label>
+          <label>Vehicle RC document
+            <input type="file" id="vrRc" accept="image/*,application/pdf" aria-describedby="vrRcHelp">
+            <span class="file-help" id="vrRcHelp">Image or PDF (PDF max 1 MB)</span>
+          </label>
+          <label>Password
+            <input type="password" id="vrPass" autocomplete="new-password" aria-describedby="vrPassHelp">
+            <span class="file-help" id="vrPassHelp">At least 8 characters</span>
+          </label>
+          <label>Confirm password
+            <input type="password" id="vrPass2" autocomplete="new-password">
+          </label>
+          <label class="check">
+            <input type="checkbox" id="vrConsent">
+            <span>I agree to share my details and vehicle documents for verification, and I have read the <a href="#privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+          </label>
+          <div class="msg" id="vrMsg" role="alert"></div>
+          <button class="submit" id="vrSubmit" type="submit">Register as Vendor</button>
+        </form>
+      </div>
+
+      <div id="vendorPanel" hidden>
+        <div class="adminhead">
+          <h2>Vendor Dashboard <span class="pill pending" id="vStatusBadge">Pending</span></h2>
+          <div class="adminactions">
+            <button type="button" class="linkbtn" id="vRefresh">Refresh</button>
+            <button type="button" class="linkbtn" id="vLogoutBtn">Logout</button>
+          </div>
+        </div>
+        <div id="vMsg" class="msg" role="alert"></div>
+        <div id="vNotice" class="wanotice" hidden></div>
+        <div id="vProfile" class="vcard"></div>
+        <h3 class="sechead">Assigned Rides</h3>
+        <div id="vRides"></div>
+      </div>
+
+    </div>
+  </section>
+
   <!-- ================= ADMIN (not linked anywhere for visitors; open with #admin) ================= -->
   <section id="view-admin" class="view" hidden>
     <div class="adminwrap">
@@ -371,27 +462,48 @@
 
       <div id="adminPanel" hidden>
         <div class="adminhead">
-          <h2>Bookings</h2>
+          <h2>Admin</h2>
           <div class="adminactions">
             <span id="adminUpdated" class="adminnote"></span>
             <button type="button" class="linkbtn" id="adminRefresh">Refresh</button>
             <button type="button" class="linkbtn" id="adminExport">Export CSV</button>
           </div>
         </div>
-        <p id="adminCounts" class="adminnote"></p>
-        <search class="toolbar" id="adminTools" hidden>
-          <input type="search" id="adminSearch" placeholder="Search ID, name, mobile, pickup or drop" aria-label="Search bookings" autocorrect="off" autocapitalize="none" spellcheck="false">
-          <select id="adminFilter" aria-label="Filter bookings by status">
-            <option value="all">All statuses</option>
-            <option value="new">New</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </search>
+        <div class="tabs admin-tabs">
+          <button class="tab active" id="adminTabBookings" type="button">Bookings</button>
+          <button class="tab" id="adminTabVendors" type="button">Vendors</button>
+        </div>
         <div id="adminMsg" class="msg" role="alert"></div>
         <div id="adminNotice" class="wanotice" hidden></div>
-        <div id="adminTable"></div>
+
+        <div id="adminBookingsPane">
+          <p id="adminCounts" class="adminnote"></p>
+          <search class="toolbar" id="adminTools" hidden>
+            <input type="search" id="adminSearch" placeholder="Search ID, name, mobile, pickup or drop" aria-label="Search bookings" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <select id="adminFilter" aria-label="Filter bookings by status">
+              <option value="all">All statuses</option>
+              <option value="new">New</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </search>
+          <div id="adminTable"></div>
+        </div>
+
+        <div id="adminVendorsPane" hidden>
+          <p id="adminVendorCounts" class="adminnote"></p>
+          <search class="toolbar" id="vendorTools" hidden>
+            <input type="search" id="vendorSearch" placeholder="Search name, mobile, car or vehicle" aria-label="Search vendors" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <select id="vendorFilter" aria-label="Filter vendors by status">
+              <option value="all">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </search>
+          <div id="adminVendorTable"></div>
+        </div>
       </div>
 
     </div>
@@ -413,6 +525,7 @@
 <script src="places.js"></script>
 <script src="privacy.js"></script>
 <script src="booking.js"></script>
+<script src="vendor.js"></script>
 <script src="admin.js"></script>
 <script src="router.js"></script>
 </body>
