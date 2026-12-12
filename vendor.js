@@ -105,13 +105,13 @@
   $('vTabLogin').onclick = () => switchTab('login');
   $('vTabRegister').onclick = () => switchTab('register');
 
-  function holderOf(node) { return node.closest('label') || node.parentElement; }
+  function holderOf(node) { return node.closest('label.check') || node.closest('label') || node.parentElement; }
   function clearErr(node) {
     const h = holderOf(node);
     if (!h) return;
     h.classList.remove('invalid');
-    const n = h.querySelector(':scope > .ferr');
-    if (n) {
+    const n = h.classList.contains('check') ? h.nextElementSibling : h.querySelector(':scope > .ferr');
+    if (n && n.classList.contains('ferr')) {
       const errId = n.id;
       n.remove();
       if (errId && node.getAttribute('aria-describedby')) {
@@ -130,7 +130,7 @@
     const errId = 'vferr-' + (node.id || Math.random().toString(36).slice(2, 8));
     d.id = errId;
     d.setAttribute('role', 'alert');
-    h.appendChild(d);
+    if (h.classList.contains('check')) h.insertAdjacentElement('afterend', d); else h.appendChild(d);
     const prev = (node.getAttribute('aria-describedby') || '').trim();
     node.setAttribute('aria-describedby', prev ? prev + ' ' + errId : errId);
     node.setAttribute('aria-invalid', 'true');

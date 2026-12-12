@@ -116,6 +116,9 @@
     let items = [], active = -1, timer = null, ctrl = null, seq = 0;
 
     function close() {
+      clearTimeout(timer);
+      if (ctrl) { ctrl.abort(); ctrl = null; }
+      seq++;
       list.innerHTML = ''; list.classList.remove('open');
       input.setAttribute('aria-expanded', 'false');
       input.removeAttribute('aria-activedescendant');
