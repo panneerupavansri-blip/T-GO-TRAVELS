@@ -14,7 +14,7 @@
     clearTimeout(safetyTimer);
     document.body.classList.add('ready');
     if (splash) splash.classList.add('done');
-    if (slot && logo && logo.naturalWidth > 0) slot.src = logo.src;
+    if (slot && logo) slot.src = logo.getAttribute('src') || logo.src || 'logo.png';
     setTimeout(() => {
       if (logo) logo.remove();
       if (splash) splash.remove();
@@ -51,7 +51,7 @@
   }
 
   safetyTimer = setTimeout(finish, 4500);
-  if (!logo) { finish(); return; }
+  if (!logo || (hash && hash !== '#home')) { finish(); return; }
   if (logo.complete) run();
   else {
     logo.onload = run;

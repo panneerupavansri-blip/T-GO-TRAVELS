@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ipAddress, metric, waitUntil } from '@vercel/functions';
+import { ipAddress, metric } from '@vercel/functions';
 import {
   ADMIN_FILE,
   BOOKINGS_PREFIX,
@@ -106,10 +106,12 @@ async function tryNotifyBooking(booking) {
     await writeJson(BOOKINGS_PREFIX + booking.id + '.json', booking);
     await deletePaths(OUTBOX_PREFIX + booking.id + '.json');
     metric('alerts.sent', 1, { outcome: 'success' });
+    return true;
   } catch (e) {
     console.error('Alert delivery deferred to outbox for ' + booking.id + ':', e.message);
     await writeJson(OUTBOX_PREFIX + booking.id + '.json', { id: booking.id, queuedAt: new Date().toISOString() });
     metric('alerts.sent', 1, { outcome: 'deferred' });
+    return false;
   }
 }
 
@@ -139,7 +141,7 @@ async function handle(request) {
     return new Response(JSON.stringify({ ok: true, places }), {
       status: 200,
       headers: Object.assign(
-        { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' },
+        { 'Content-Type': 'application/json', 'Cache-Control': places.length ? 'public, max-age=3600' : 'no-store' },
         corsHeaders()
       )
     });
@@ -278,6 +280,7 @@ async function handle(request) {
       if (!b || b.vendorPhone !== vendor.phone) {
         return json(404, { ok: false, error: 'Assigned booking not found.' });
       }
+      if (b.status !== 'confirmed') return json(400, { ok: false, error: 'Only confirmed rides can be marked as completed.' });
       const d = await readBodyJson(request);
       if (d.status !== 'completed') return json(400, { ok: false, error: 'Vendors can only mark confirmed rides as completed.' });
       b.status = 'completed';
@@ -406,10 +409,8 @@ async function handle(request) {
     if (m && method === 'POST') {
       const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
       if (!b) return json(404, { ok: false, error: 'Booking not found.' });
-      const work = tryNotifyBooking(b);
-      if (process.env.VERCEL) waitUntil(work);
-      else await work;
-      return json(200, { ok: true });
+      const sent = await tryNotifyBooking(b);
+      return json(200, { ok: true, notified: sent });
     }
 
     m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/notify-customer$/.exec(p);

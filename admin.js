@@ -101,16 +101,17 @@
   $('adminTabLogin').onclick = () => setTab('login');
   $('adminTabRegister').onclick = () => setTab('register');
 
-  async function showAuth() {
+  async function showAuth(noticeMsg) {
     $('adminPanel').hidden = true;
     $('adminAuth').hidden = false;
     try {
       status = await apiJson('/api/admin/status');
       setTab(status.setup ? 'login' : 'register');
+      if (noticeMsg) $('aMsg').textContent = noticeMsg;
     } catch (e) {
       status = null;
       setTab('login');
-      $('aMsg').textContent = e.message;
+      $('aMsg').textContent = noticeMsg || e.message;
     }
   }
 
@@ -200,7 +201,7 @@
       render();
       renderVendors();
     } catch (e) {
-      if (e.auth) return showAuth();
+      if (e.auth) return showAuth(e.message);
       $('adminMsg').textContent = e.message;
     }
   }
@@ -303,7 +304,7 @@
       alertBox.appendChild(el('span', b.notified ? 'Admin: Sent' : 'Admin: Pending', 'pill ' + (b.notified ? 'b-confirmed' : 'pending')));
       if (!b.notified) {
         const rs = el('button', 'Resend Admin', 'sm'); rs.type = 'button';
-        rs.onclick = () => resend(b.id);
+        rs.onclick = () => resend(b.id, rs);
         alertBox.appendChild(rs);
       }
       if (b.status === 'confirmed') {
@@ -315,15 +316,15 @@
       const act = el('td', null, 'acts');
       act.dataset.label = 'Action';
       const actBox = el('div', null, 'cellvals');
-      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; actBox.appendChild(x); };
+      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = () => fn(x); actBox.appendChild(x); };
       if (b.status === 'confirmed') {
-        mk(b.customerNotified ? 'Resend to Customer' : 'Send Confirmation', 'wa', () => notifyCustomer(b.id));
+        mk(b.customerNotified ? 'Resend to Customer' : 'Send Confirmation', 'wa', btn => notifyCustomer(b.id, btn));
       }
-      if (b.status !== 'confirmed') mk('Confirm',  'ok', () => setStatus(b.id, 'confirmed'));
-      if (b.status !== 'completed') mk('Complete', '',   () => setStatus(b.id, 'completed'));
-      if (b.status !== 'cancelled') mk('Cancel',   'no', () => setStatus(b.id, 'cancelled'));
-      mk(armed === b.id ? 'Sure? Delete' : 'Delete', 'danger', () => {
-        if (armed === b.id) return removeBooking(b.id);
+      if (b.status !== 'confirmed') mk('Confirm',  'ok', btn => setStatus(b.id, 'confirmed', btn));
+      if (b.status !== 'completed') mk('Complete', '',   btn => setStatus(b.id, 'completed', btn));
+      if (b.status !== 'cancelled') mk('Cancel',   'no', btn => setStatus(b.id, 'cancelled', btn));
+      mk(armed === b.id ? 'Sure? Delete' : 'Delete', 'danger', btn => {
+        if (armed === b.id) return removeBooking(b.id, btn);
         armed = b.id; render();
       });
       act.appendChild(actBox);
@@ -423,12 +424,12 @@
       const act = el('td', null, 'acts');
       act.dataset.label = 'Action';
       const actBox = el('div', null, 'cellvals');
-      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; actBox.appendChild(x); };
-      if (st !== 'approved') mk('Approve', 'ok', () => setVendorStatus(v.phone, 'approved'));
-      if (st !== 'rejected') mk('Reject',  'no', () => setVendorStatus(v.phone, 'rejected'));
-      if (st !== 'pending')  mk('Pending', '',   () => setVendorStatus(v.phone, 'pending'));
-      mk(armedVendor === v.phone ? 'Sure? Delete' : 'Delete', 'danger', () => {
-        if (armedVendor === v.phone) return removeVendor(v.phone);
+      const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = () => fn(x); actBox.appendChild(x); };
+      if (st !== 'approved') mk('Approve', 'ok', btn => setVendorStatus(v.phone, 'approved', btn));
+      if (st !== 'rejected') mk('Reject',  'no', btn => setVendorStatus(v.phone, 'rejected', btn));
+      if (st !== 'pending')  mk('Pending', '',   btn => setVendorStatus(v.phone, 'pending', btn));
+      mk(armedVendor === v.phone ? 'Sure? Delete' : 'Delete', 'danger', btn => {
+        if (armedVendor === v.phone) return removeVendor(v.phone, btn);
         armedVendor = v.phone; renderVendors();
       });
       act.appendChild(actBox);
@@ -441,6 +442,14 @@
     if (prevScroll) wrap.scrollLeft = prevScroll;
   }
 
+  async function withBtn(btn, fn) {
+    if (btn) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+    }
+    try { await fn(); }
+    finally { if (btn && btn.isConnected) btn.disabled = false; }
+  }
   async function assignVendor(id, vendorPhone) {
     try {
       await apiJson('/api/admin/bookings/' + id, {
@@ -448,40 +457,47 @@
         body: JSON.stringify({ vendorPhone: vendorPhone || null })
       });
       loadBookings();
-    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
   }
-  async function setVendorStatus(phone, status) {
-    try {
-      await apiJson('/api/admin/vendors/' + phone, { method: 'PATCH', body: JSON.stringify({ status }) });
-      armedVendor = null;
-      loadBookings();
-    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  async function setVendorStatus(phone, status, btn) {
+    await withBtn(btn, async () => {
+      try {
+        await apiJson('/api/admin/vendors/' + phone, { method: 'PATCH', body: JSON.stringify({ status }) });
+        armedVendor = null;
+        loadBookings();
+      } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
+    });
   }
-  async function removeVendor(phone) {
-    try {
-      await apiJson('/api/admin/vendors/' + phone, { method: 'DELETE' });
-      armedVendor = null;
-      revealedAadhaar.delete(phone);
-      loadBookings();
-    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  async function removeVendor(phone, btn) {
+    await withBtn(btn, async () => {
+      try {
+        await apiJson('/api/admin/vendors/' + phone, { method: 'DELETE' });
+        armedVendor = null;
+        revealedAadhaar.delete(phone);
+        loadBookings();
+      } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
+    });
   }
 
-  async function setStatus(id, status) {
-    try {
-      const d = await apiJson('/api/admin/bookings/' + id, { method: 'PATCH', body: JSON.stringify({ status }) });
-      armed = null;
-      if (status === 'confirmed') showConfirmNotice(bookings.find(x => x.id === id), d);
-      else $('adminNotice').hidden = true;
-      loadBookings();
-    }
-    catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  async function setStatus(id, status, btn) {
+    await withBtn(btn, async () => {
+      try {
+        const d = await apiJson('/api/admin/bookings/' + id, { method: 'PATCH', body: JSON.stringify({ status }) });
+        armed = null;
+        if (status === 'confirmed') showConfirmNotice(bookings.find(x => x.id === id), d);
+        else $('adminNotice').hidden = true;
+        loadBookings();
+      } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
+    });
   }
-  async function notifyCustomer(id) {
-    try {
-      const d = await apiJson('/api/admin/bookings/' + id + '/notify-customer', { method: 'POST' });
-      showConfirmNotice(bookings.find(x => x.id === id), d);
-      loadBookings();
-    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  async function notifyCustomer(id, btn) {
+    await withBtn(btn, async () => {
+      try {
+        const d = await apiJson('/api/admin/bookings/' + id + '/notify-customer', { method: 'POST' });
+        showConfirmNotice(bookings.find(x => x.id === id), d);
+        loadBookings();
+      } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
+    });
   }
   function showConfirmNotice(b, d) {
     const box = $('adminNotice');
@@ -493,7 +509,7 @@
       const err = (d && d.customerNotifyError) || 'Meta WhatsApp Business API is not configured yet.';
       box.appendChild(el('span', 'Booking ' + b.id + ' confirmed. Customer WhatsApp not sent: ' + err));
       const retry = el('button', 'Retry Send', 'sm wa'); retry.type = 'button';
-      retry.onclick = () => notifyCustomer(b.id);
+      retry.onclick = () => notifyCustomer(b.id, retry);
       box.appendChild(retry);
     }
     const x = el('button', 'Dismiss', 'sm'); x.type = 'button'; x.onclick = () => { box.hidden = true; };
@@ -501,9 +517,18 @@
     box.hidden = false;
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
-  async function resend(id) {
-    try { await apiJson('/api/admin/bookings/' + id + '/resend', { method: 'POST' }); setTimeout(loadBookings, 1500); }
-    catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  async function resend(id, btn) {
+    await withBtn(btn, async () => {
+      try {
+        const d = await apiJson('/api/admin/bookings/' + id + '/resend', { method: 'POST' });
+        if (d && d.notified === false) {
+          $('adminMsg').textContent = 'Admin alert could not be delivered yet' + (d.error ? ': ' + d.error : ' (saved for retry).');
+        } else {
+          $('adminMsg').textContent = '';
+        }
+        loadBookings();
+      } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
+    });
   }
   function exportCsv() {
     const q = v => {
@@ -534,21 +559,22 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
-  async function removeBooking(id) {
-    try {
-      await apiJson('/api/admin/bookings/' + id, { method: 'DELETE' });
-      armed = null;
-      $('adminNotice').hidden = true;
-      loadBookings();
-    }
-    catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  async function removeBooking(id, btn) {
+    await withBtn(btn, async () => {
+      try {
+        await apiJson('/api/admin/bookings/' + id, { method: 'DELETE' });
+        armed = null;
+        $('adminNotice').hidden = true;
+        loadBookings();
+      } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(e.message); }
+    });
   }
 
   /* ---------- document viewer ---------- */
   async function viewDoc(urlPath, filename, altText) {
     try {
       const res = await api(urlPath);
-      if (res.status === 401) { setToken(null); return showAuth(); }
+      if (res.status === 401) { setToken(null); return showAuth('Your session has ended. Please log in again.'); }
       if (!res.ok) throw new Error('Could not load the document.');
       const blob = await res.blob();
       window.TGOViewer.open(blob, filename, altText);

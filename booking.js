@@ -11,6 +11,7 @@
   }
   function fileToData(file, maxDim) {
     return new Promise((resolve, reject) => {
+      if (!file.size) return reject(new Error('Selected file is empty.'));
       if (file.size > 10 * 1024 * 1024) return reject(new Error('File must be smaller than 10 MB.'));
       if (isPdfFile(file)) {
         if (file.size > 1024 * 1024) return reject(new Error('PDF must be smaller than 1 MB.'));
@@ -24,10 +25,14 @@
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
+        if (!img.width || !img.height) { URL.revokeObjectURL(url); return reject(new Error('Could not open the image.')); }
         const sc = Math.min(1, (maxDim || 900) / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
-        c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.width = Math.max(1, Math.round(img.width * sc)); c.height = Math.max(1, Math.round(img.height * sc));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(url);
         resolve(c.toDataURL('image/jpeg', 0.72));
       };
@@ -153,6 +158,7 @@
       if (!f || !isImageFile(f)) { clearThumb(); return; }
       if (thumbUrl) URL.revokeObjectURL(thumbUrl);
       thumbUrl = URL.createObjectURL(f);
+      th.onerror = clearThumb;
       th.src = thumbUrl; th.style.display = 'block';
     });
 

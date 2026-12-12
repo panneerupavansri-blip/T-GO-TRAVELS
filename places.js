@@ -82,7 +82,8 @@
   function labelOf(p) {
     const out = [];
     [p.name || p.street, p.locality || p.suburb, p.district || p.county || p.city, p.state].forEach(x => {
-      if (x && !out.includes(x)) out.push(x);
+      const s = String(x || '').trim();
+      if (s && !out.some(prev => prev.toLowerCase() === s.toLowerCase())) out.push(s);
     });
     return out.join(', ');
   }
@@ -181,8 +182,8 @@
         finally { clearTimeout(to); }
         if (mine !== seq) return;
         if (document.activeElement !== input) { close(); return; }     // user already moved on: do not pop the list open
-        if (q.length >= 3 && items.length < 3 && !items.some(x => (typeof x === 'string' ? x : x.value).toLowerCase() === q.toLowerCase())) {
-          items = items.concat([{ value: q, label: 'Use "' + q + '" (custom village / area)' }]);
+        if (q.length >= 3 && !items.some(x => (typeof x === 'string' ? x : x.value).toLowerCase() === q.toLowerCase())) {
+          items = items.slice(0, 11).concat([{ value: q, label: 'Use "' + q + '" (custom village / area)' }]);
         }
         render(items.length ? '' : 'No location found. Try a different name or PIN code.');
       }, 320);
@@ -192,10 +193,10 @@
       if (e.isComposing || !list.classList.contains('open') || !items.length) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; render(); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; render(); }
-      else if (e.key === 'Enter' && active >= 0) {
+      else if (e.key === 'Enter') {
         e.preventDefault();
-        const item = items[active];
-        choose(typeof item === 'string' ? item : item.value);
+        const item = items[active >= 0 ? active : 0];
+        if (item) choose(typeof item === 'string' ? item : item.value);
       }
       else if (e.key === 'Escape') { close(); }
     });

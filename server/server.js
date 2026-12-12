@@ -478,8 +478,8 @@ function serveStatic(req, res, pathname) {
   try { rel = decodeURIComponent(pathname); } catch (e) { rel = ''; }
   if (rel === '/' || rel === '') rel = '/index.html';
   const parts = rel.split('/').filter(Boolean);
-  // never expose the server folder, data, or hidden files
-  if (!parts.length || parts.some(p => p.startsWith('.') || p === 'server' || p === 'data' || p === 'node_modules')) return send(res, 404, { ok: false });
+  // never expose internal folders, data, api, scripts, or hidden files
+  if (!parts.length || parts.some(p => p.startsWith('.') || p === 'server' || p === 'data' || p === 'node_modules' || p === 'api' || p === 'scripts')) return send(res, 404, { ok: false });
   const file = path.resolve(SITE_ROOT, ...parts);
   const type = MIME[path.extname(file).toLowerCase()];
   if (!type || !file.startsWith(SITE_ROOT + path.sep)) return send(res, 404, { ok: false });
@@ -511,7 +511,7 @@ async function handle(req, res) {
     const places = await searchIndiaPlaces(url.searchParams.get('q') || '');
     res.writeHead(200, Object.assign({
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': places.length ? 'public, max-age=3600' : 'no-store',
       'Access-Control-Allow-Origin': ALLOW_ORIGIN
     }, SEC_HEADERS));
     return res.end(JSON.stringify({ ok: true, places }));
@@ -583,6 +583,7 @@ async function handle(req, res) {
       if (v.status !== 'approved') return send(res, 403, { ok: false, error: 'Your vendor account must be approved first.' });
       const b = bookings.find(x => x.id === vm[1] && x.vendorPhone === v.phone);
       if (!b) return send(res, 404, { ok: false, error: 'Assigned booking not found.' });
+      if (b.status !== 'confirmed') return send(res, 400, { ok: false, error: 'Only confirmed rides can be marked as completed.' });
       const d = await readJsonBody(req);
       if (d.status !== 'completed') return send(res, 400, { ok: false, error: 'Vendors can only mark confirmed rides as completed.' });
       b.status = 'completed'; saveBookings();
@@ -676,8 +677,15 @@ async function handle(req, res) {
     if (m && req.method === 'POST') {
       const b = bookings.find(x => x.id === m[1]);
       if (!b) return send(res, 404, { ok: false, error: 'Booking not found.' });
-      queueAlert(b.id);
-      return send(res, 200, { ok: true });
+      try {
+        await sendWhatsApp(bookingMessage(b));
+        b.notified = true; saveBookings();
+        if (outbox.includes(b.id)) { outbox = outbox.filter(x => x !== b.id); saveOutbox(); }
+        return send(res, 200, { ok: true, notified: true });
+      } catch (e) {
+        if (!outbox.includes(b.id)) { outbox.push(b.id); saveOutbox(); }
+        return send(res, 200, { ok: true, notified: false, error: e.message || 'Alert delivery failed.' });
+      }
     }
     m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/notify-customer$/.exec(p);
     if (m && req.method === 'POST') {

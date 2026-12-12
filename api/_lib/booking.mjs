@@ -429,8 +429,10 @@ export async function sendCustomerConfirmation(b) {
       signal: AbortSignal.timeout(5000)
     });
     if (!r.ok) {
-      const errText = (await r.text()).slice(0, 250);
-      return { sent: false, error: 'Meta API error ' + r.status + ': ' + errText };
+      const raw = await r.text();
+      let detail = raw;
+      try { detail = JSON.parse(raw)?.error?.message || raw; } catch (e) {}
+      return { sent: false, error: 'Meta API error ' + r.status + ': ' + String(detail).slice(0, 250) };
     }
     return { sent: true };
   } catch (e) {

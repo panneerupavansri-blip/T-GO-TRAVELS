@@ -83,6 +83,7 @@ th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-
   tbody td.acts{flex-direction:column;align-items:stretch;text-align:left;white-space:normal;padding-right:0}
   tbody td.acts .cellvals{justify-content:flex-start}
   tbody td.acts .sm{margin:0}
+  tbody td .assignsel{min-width:0;max-width:100%}
 }
 .file-help{font-size:.78rem;font-weight:400;opacity:.7}
 input[type=file]{padding:8px;font-size:.85rem}
@@ -110,7 +111,7 @@ input[type=file]{padding:8px;font-size:.85rem}
 .dl{display:inline-block;margin-top:10px;text-decoration:none}
 @media (pointer:coarse){
   :root{--target:44px}
-  :where(button,select,input:not([type="checkbox"]),header nav a,a.cta,a.sm,.segbtn,.linkbtn,.tab){min-height:var(--target)}
+  :where(button,select,input:not([type="checkbox"],[type="radio"]),header nav a,a.cta,a.sm,.segbtn,.linkbtn,.tab){min-height:var(--target)}
   :where(header nav a,a.cta,a.sm,.segbtn,.linkbtn,.sm){display:inline-flex;align-items:center;justify-content:center}
   label.check{min-height:var(--target);align-items:center}
 }
@@ -328,7 +329,7 @@ body[data-view="services"]{background:#0c1024}
 
 /* ================= Admin area ================= */
 [hidden]{display:none !important}
-body[data-view="admin"] main{max-width:1280px}
+body[data-view="admin"] main,body[data-view="vendor"] main{max-width:1280px}
 .adminwrap{max-width:1240px;margin:0 auto;min-width:0}
 .adminbox{max-width:420px;width:100%;margin:24px auto;background:var(--card);color:var(--text);border:1px solid var(--line);
   border-radius:16px;padding:26px 24px;box-shadow:0 14px 40px rgba(255,170,0,.15)}

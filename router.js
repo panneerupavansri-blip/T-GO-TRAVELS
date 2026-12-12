@@ -60,7 +60,7 @@
   }
 
   function show() {
-    let v = (location.hash || '#home').slice(1);
+    let v = (location.hash || '#home').slice(1).toLowerCase();
     if (v === 'book') { location.replace('#services'); return; }   // old link
     if (!VIEWS.includes(v)) v = 'home';
 

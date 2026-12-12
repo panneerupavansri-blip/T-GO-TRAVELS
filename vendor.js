@@ -32,6 +32,7 @@
   }
   function fileToData(file, maxDim) {
     return new Promise((resolve, reject) => {
+      if (!file.size) return reject(new Error('Selected file is empty.'));
       if (file.size > 10 * 1024 * 1024) return reject(new Error('File must be smaller than 10 MB.'));
       if (isPdfFile(file)) {
         if (file.size > 1024 * 1024) return reject(new Error('PDF must be smaller than 1 MB.'));
@@ -45,11 +46,15 @@
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
+        if (!img.width || !img.height) { URL.revokeObjectURL(url); return reject(new Error('Could not open the image.')); }
         const sc = Math.min(1, (maxDim || 800) / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
-        c.width = Math.round(img.width * sc);
-        c.height = Math.round(img.height * sc);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.width = Math.max(1, Math.round(img.width * sc));
+        c.height = Math.max(1, Math.round(img.height * sc));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(url);
         resolve(c.toDataURL('image/jpeg', 0.72));
       };
@@ -167,6 +172,7 @@
       if (thumbUrls[inputId]) URL.revokeObjectURL(thumbUrls[inputId]);
       thumbUrls[inputId] = URL.createObjectURL(f);
       const th = $(thumbId);
+      th.onerror = () => clearThumb(inputId, thumbId);
       th.src = thumbUrls[inputId];
       th.style.display = 'block';
     });
@@ -313,10 +319,11 @@
   });
 
   /* ---------- Dashboard ---------- */
-  function showAuth() {
+  function showAuth(noticeMsg) {
     stopTimer();
     $('vendorPanel').hidden = true;
     $('vendorAuth').hidden = false;
+    if (noticeMsg) $('vlMsg').textContent = noticeMsg;
   }
   function openPanel() {
     $('vendorAuth').hidden = true;
@@ -332,7 +339,7 @@
       $('vMsg').textContent = '';
       renderDashboard();
     } catch (e) {
-      if (e.auth) return showAuth();
+      if (e.auth) return showAuth(e.message);
       $('vMsg').textContent = e.message;
     }
   }
@@ -340,14 +347,15 @@
   async function viewOwnDoc(kind) {
     try {
       const res = await api('/api/vendor/files/' + kind);
-      if (res.status === 401) { setToken(null); return showAuth(); }
+      if (res.status === 401) { setToken(null); return showAuth('Your session has ended. Please log in again.'); }
       if (!res.ok) throw new Error('Could not load the document.');
       const blob = await res.blob();
       window.TGOViewer.open(blob, (vendor ? vendor.phone : 'vendor') + '-' + kind, DOC_LABEL[kind]);
     } catch (e) { $('vMsg').textContent = e.message; }
   }
 
-  async function completeRide(id) {
+  async function completeRide(id, btn) {
+    if (btn) btn.disabled = true;
     try {
       await apiJson('/api/vendor/bookings/' + id, {
         method: 'PATCH',
@@ -355,8 +363,9 @@
       });
       loadMe();
     } catch (e) {
-      if (e.auth) return showAuth();
+      if (e.auth) return showAuth(e.message);
       $('vMsg').textContent = e.message;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -462,7 +471,7 @@
       if (b.status === 'confirmed') {
         const doneBtn = el('button', 'Mark Completed', 'sm ok');
         doneBtn.type = 'button';
-        doneBtn.onclick = () => completeRide(b.id);
+        doneBtn.onclick = () => completeRide(b.id, doneBtn);
         actBox.appendChild(doneBtn);
       }
       act.appendChild(actBox);

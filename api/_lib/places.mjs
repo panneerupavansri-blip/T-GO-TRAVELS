@@ -108,6 +108,7 @@ export async function searchIndiaPlaces(rawQ) {
     fetchIndiaPost(q)
   ]);
 
+  const anyOk = [nom, pho, post].some(r => r.status === 'fulfilled');
   const combined = [];
   const seen = new Set();
   for (const r of [nom, post, pho]) {
@@ -130,10 +131,13 @@ export async function searchIndiaPlaces(rawQ) {
   }
   const places = apTs.concat(others).slice(0, 12);
 
-  if (CACHE.size > 300) {
-    const firstKey = CACHE.keys().next().value;
-    if (firstKey) CACHE.delete(firstKey);
+  if (anyOk || places.length) {
+    if (CACHE.size > 300) {
+      const firstKey = CACHE.keys().next().value;
+      if (firstKey) CACHE.delete(firstKey);
+    }
+    const ttl = places.length ? CACHE_TTL_MS : 5 * 60 * 1000;
+    CACHE.set(key, { places, exp: Date.now() + ttl });
   }
-  CACHE.set(key, { places, exp: Date.now() + CACHE_TTL_MS });
   return places;
 }

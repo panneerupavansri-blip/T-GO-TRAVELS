@@ -12,9 +12,10 @@ window.TGO_CONFIG = {
     if (window.TGO_CONFIG_OVERRIDE) return window.TGO_CONFIG_OVERRIDE;
     var host = location.hostname || 'localhost';
     var local = /^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
-    // opened as a file or with Live Server (another port) on this computer / network -> server is on port 3000
-    if (location.protocol === 'file:' || (local && location.port !== '3000')) return 'http://' + host + ':3000';
-    return '';          // opened from the server itself (localhost:3000) or from the live website
+    // opened as a file or via common static dev servers (Live Server, Vite, etc.) -> server is on port 3000
+    if (location.protocol === 'file:') return 'http://localhost:3000';
+    if (local && ['5500', '5501', '5502', '8080', '8081', '5173', '4173'].includes(location.port)) return 'http://' + host + ':3000';
+    return '';          // opened from the server itself (any PORT) or from the live website
   })(),
 
   url: function (path) { return (this.apiBaseOverride || this.apiBase) + path; }
