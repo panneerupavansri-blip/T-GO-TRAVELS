@@ -33,28 +33,6 @@
     return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM');
   }
 
-  /* ---------- confirmation message to the customer (WhatsApp) ---------- */
-  function confirmText(b) {
-    const biz = (window.TGO_CONFIG && window.TGO_CONFIG.business) || {};
-    const lines = [
-      'Hello ' + b.name + ',',
-      'Your ' + (biz.name || 'T-GO Travels') + ' booking is CONFIRMED.',
-      '',
-      'Booking ID: ' + b.id,
-      'Service: ' + (b.mode === 'rent' ? 'Rent' : 'Self Drive'),
-      'Pickup: ' + b.pickup,
-      'Drop: ' + b.drop,
-      'Date & time: ' + fmtDate(b.date) + ' ' + fmtTime(b.time),
-      'Trip: ' + (b.trip === 'round' ? 'Round trip, return ' + fmtDate(b.retDate) + ' ' + fmtTime(b.retTime) : 'One way'),
-      'Car: ' + b.seats + ' Seater'
-    ];
-    if (biz.phone) lines.push('', 'For any help call: ' + biz.phone);
-    lines.push('', 'Thank you for choosing ' + (biz.name || 'T-GO Travels') + '.');
-    return lines.join('\n');
-  }
-  // opens WhatsApp with the message ready, addressed to the number the customer used for the booking
-  const customerWaLink = b => 'https://wa.me/91' + b.phone + '?text=' + encodeURIComponent(confirmText(b));
-
   /* ---------- server calls ---------- */
   function api(path, opts) {
     opts = opts || {};
@@ -322,11 +300,14 @@
       const alertTd = el('td');
       alertTd.dataset.label = 'Alert';
       const alertBox = el('div', null, 'cellvals');
-      alertBox.appendChild(el('span', b.notified ? 'Sent' : 'Pending', 'pill ' + (b.notified ? 'b-confirmed' : 'pending')));
+      alertBox.appendChild(el('span', b.notified ? 'Admin: Sent' : 'Admin: Pending', 'pill ' + (b.notified ? 'b-confirmed' : 'pending')));
       if (!b.notified) {
-        const rs = el('button', 'Resend', 'sm'); rs.type = 'button';
+        const rs = el('button', 'Resend Admin', 'sm'); rs.type = 'button';
         rs.onclick = () => resend(b.id);
         alertBox.appendChild(rs);
+      }
+      if (b.status === 'confirmed') {
+        alertBox.appendChild(el('span', b.customerNotified ? 'Customer: Sent' : 'Customer: Pending', 'pill ' + (b.customerNotified ? 'b-confirmed' : 'pending')));
       }
       alertTd.appendChild(alertBox);
       r.appendChild(alertTd);
@@ -336,9 +317,7 @@
       const actBox = el('div', null, 'cellvals');
       const mk = (label, cls, fn) => { const x = el('button', label, 'sm ' + cls); x.type = 'button'; x.onclick = fn; actBox.appendChild(x); };
       if (b.status === 'confirmed') {
-        const w = el('a', 'WhatsApp customer', 'sm wa');
-        w.href = customerWaLink(b); w.target = '_blank'; w.rel = 'noopener';
-        actBox.appendChild(w);
+        mk(b.customerNotified ? 'Resend to Customer' : 'Send Confirmation', 'wa', () => notifyCustomer(b.id));
       }
       if (b.status !== 'confirmed') mk('Confirm',  'ok', () => setStatus(b.id, 'confirmed'));
       if (b.status !== 'completed') mk('Complete', '',   () => setStatus(b.id, 'completed'));
@@ -489,23 +468,34 @@
 
   async function setStatus(id, status) {
     try {
-      await apiJson('/api/admin/bookings/' + id, { method: 'PATCH', body: JSON.stringify({ status }) });
+      const d = await apiJson('/api/admin/bookings/' + id, { method: 'PATCH', body: JSON.stringify({ status }) });
       armed = null;
-      if (status === 'confirmed') showConfirmNotice(bookings.find(x => x.id === id));
+      if (status === 'confirmed') showConfirmNotice(bookings.find(x => x.id === id), d);
       else $('adminNotice').hidden = true;
       loadBookings();
     }
     catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
   }
-  function showConfirmNotice(b) {
+  async function notifyCustomer(id) {
+    try {
+      const d = await apiJson('/api/admin/bookings/' + id + '/notify-customer', { method: 'POST' });
+      showConfirmNotice(bookings.find(x => x.id === id), d);
+      loadBookings();
+    } catch (e) { $('adminMsg').textContent = e.message; if (e.auth) showAuth(); }
+  }
+  function showConfirmNotice(b, d) {
     const box = $('adminNotice');
     box.textContent = '';
     if (!b) { box.hidden = true; return; }
-    box.appendChild(el('span', 'Booking ' + b.id + ' confirmed. Send the confirmation to ' + b.name + ' (' + b.phone + '):'));
-    const a = el('a', 'Send on WhatsApp', 'sm wa');
-    a.href = customerWaLink(b); a.target = '_blank'; a.rel = 'noopener';
-    a.onclick = () => { setTimeout(() => { box.hidden = true; }, 400); };
-    box.appendChild(a);
+    if (d && d.customerNotified) {
+      box.appendChild(el('span', 'Booking ' + b.id + ' confirmed. WhatsApp confirmation sent to ' + b.name + ' (' + b.phone + ') as T-GO Travels.'));
+    } else {
+      const err = (d && d.customerNotifyError) || 'Meta WhatsApp Business API is not configured yet.';
+      box.appendChild(el('span', 'Booking ' + b.id + ' confirmed. Customer WhatsApp not sent: ' + err));
+      const retry = el('button', 'Retry Send', 'sm wa'); retry.type = 'button';
+      retry.onclick = () => notifyCustomer(b.id);
+      box.appendChild(retry);
+    }
     const x = el('button', 'Dismiss', 'sm'); x.type = 'button'; x.onclick = () => { box.hidden = true; };
     box.appendChild(x);
     box.hidden = false;

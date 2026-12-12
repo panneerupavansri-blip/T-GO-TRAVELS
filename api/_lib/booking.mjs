@@ -348,6 +348,96 @@ export async function sendWhatsApp(lines) {
   if (!ok) throw lastError || new Error('No provider configured');
 }
 
+const cleanMetaParam = s => String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+
+export function customerConfirmLines(b) {
+  const tripInfo = b.trip === 'round'
+    ? 'Round trip (Return: ' + fmtDate(b.retDate) + ' ' + fmtTime(b.retTime) + ')'
+    : 'One way';
+  return [
+    'Hello ' + b.name + ',',
+    'Your T-GO Travels booking is CONFIRMED.',
+    'Booking ID: ' + b.id,
+    'Service: ' + (b.mode === 'rent' ? 'Rent' : 'Self Drive') + ' (' + b.seats + ' Seater)',
+    'Pickup: ' + b.pickup,
+    'Drop: ' + b.drop,
+    'Date & time: ' + fmtDate(b.date) + ' ' + fmtTime(b.time),
+    'Trip: ' + tripInfo
+  ];
+}
+
+export async function sendCustomerConfirmation(b) {
+  const env = process.env;
+  const { providers } = getEnvConfig();
+  const to = '91' + clean(b.phone, 10);
+  const lines = customerConfirmLines(b);
+
+  if (!env.META_TOKEN || !env.META_PHONE_ID) {
+    if (!env.VERCEL && providers.includes('console')) {
+      console.log('\n--- Customer WhatsApp (dry run as T-GO Travels) to +' + to + ' ---\n' + lines.join('\n') + '\n');
+      return { sent: true, dryRun: true };
+    }
+    return {
+      sent: false,
+      error: 'Meta WhatsApp Business API (META_TOKEN and META_PHONE_ID) is not configured yet.'
+    };
+  }
+
+  const version = env.META_API_VERSION || 'v21.0';
+  const tpl = env.META_CUSTOMER_TEMPLATE || env.META_TEMPLATE || '';
+  const body = { messaging_product: 'whatsapp', to };
+
+  if (tpl) {
+    const tripStr = b.trip === 'round'
+      ? 'Round trip, return ' + fmtDate(b.retDate) + ' ' + fmtTime(b.retTime)
+      : 'One way';
+    const mode = (env.META_CUSTOMER_TEMPLATE_PARAMS || 'single').toLowerCase();
+    const params = mode === 'fields'
+      ? [
+          b.name,
+          b.id,
+          (b.mode === 'rent' ? 'Rent' : 'Self Drive') + ' (' + b.seats + ' Seater)',
+          b.pickup + ' to ' + b.drop,
+          fmtDate(b.date) + ' ' + fmtTime(b.time),
+          tripStr
+        ]
+      : [
+          'Hello ' + b.name + ', your T-GO Travels booking ' + b.id + ' is CONFIRMED. ' +
+          'Service: ' + (b.mode === 'rent' ? 'Rent' : 'Self Drive') + ' (' + b.seats + ' Seater) | ' +
+          'Pickup: ' + b.pickup + ' | Drop: ' + b.drop + ' | ' +
+          'When: ' + fmtDate(b.date) + ' ' + fmtTime(b.time) + ' | Trip: ' + tripStr
+        ];
+    body.type = 'template';
+    body.template = {
+      name: tpl,
+      language: { code: env.META_CUSTOMER_TEMPLATE_LANG || env.META_TEMPLATE_LANG || 'en' },
+      components: [{
+        type: 'body',
+        parameters: params.map(v => ({ type: 'text', text: cleanMetaParam(v) }))
+      }]
+    };
+  } else {
+    body.type = 'text';
+    body.text = { body: lines.join('\n') };
+  }
+
+  try {
+    const r = await fetch('https://graph.facebook.com/' + version + '/' + env.META_PHONE_ID + '/messages', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.META_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!r.ok) {
+      const errText = (await r.text()).slice(0, 250);
+      return { sent: false, error: 'Meta API error ' + r.status + ': ' + errText };
+    }
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, error: e.message || 'Meta request failed.' };
+  }
+}
+
 export const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
 
 export function checkPw(pw, admin) {
@@ -414,7 +504,12 @@ export function decodeTokenSub(token) {
 }
 
 export function publicView(b) {
-  return Object.assign({}, b, { docs: Object.keys(b.docs || {}), notified: !!b.notified });
+  return Object.assign({}, b, {
+    docs: Object.keys(b.docs || {}),
+    notified: !!b.notified,
+    customerNotified: !!b.customerNotified,
+    customerNotifyError: b.customerNotifyError || ''
+  });
 }
 
 export function vendorPublicView(v, includeFullAadhaar = false) {

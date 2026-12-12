@@ -117,10 +117,13 @@ The app will be available at:
 | `TELEGRAM_TOKEN` | — | Bot token from `@BotFather` (required if `PROVIDER` includes `telegram`). |
 | `TELEGRAM_CHAT_ID` | — | Target chat ID (required if `PROVIDER` includes `telegram`). |
 | `CALLMEBOT_APIKEY` | — | API key from CallMeBot (required if `PROVIDER` includes `callmebot`). |
-| `META_TOKEN` | — | WhatsApp Business Cloud API access token. |
+| `META_TOKEN` | — | WhatsApp Business Cloud API access token (also sends customer confirmations as **T-GO Travels**). |
 | `META_PHONE_ID` | — | WhatsApp Business Phone Number ID. |
-| `META_TEMPLATE` | — | Optional approved Meta template name (single `{{1}}` body variable). |
+| `META_TEMPLATE` | — | Optional approved Meta template name for admin alerts (single `{{1}}` body variable). |
 | `META_TEMPLATE_LANG` | `en` | Language code for `META_TEMPLATE`. |
+| `META_CUSTOMER_TEMPLATE` | — | Approved Meta utility template name for automated customer ride confirmations. |
+| `META_CUSTOMER_TEMPLATE_LANG` | `en` | Language code for `META_CUSTOMER_TEMPLATE`. |
+| `META_CUSTOMER_TEMPLATE_PARAMS` | `single` | `single` (one `{{1}}` summary) or `fields` (6 parameters: name, ID, service, route, date/time, trip). |
 | `ADMIN_SETUP_CODE` | — | Secret code required to register the single admin remotely (e.g., on Render). |
 | `DATA_DIR` | `server/data` | Directory for bookings, backups, uploaded documents, and `admin.json`. |
 | `SITE_URL` | — | Public canonical URL (e.g., `https://www.tgotravels.in`) for SEO & default CORS. |

@@ -17,6 +17,7 @@ import {
   getEnvConfig,
   hashPw,
   publicView,
+  sendCustomerConfirmation,
   sendWhatsApp,
   signSession,
   signVendorSession,
@@ -354,6 +355,7 @@ async function handle(request) {
       const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
       const d = await readBodyJson(request);
       if (!b) return json(404, { ok: false, error: 'Booking not found.' });
+      const prevStatus = b.status;
       if (d.status !== undefined) {
         if (!STATUSES.includes(d.status)) return json(400, { ok: false, error: 'Invalid status.' });
         b.status = d.status;
@@ -374,8 +376,19 @@ async function handle(request) {
           b.vendorVehicle = v.vehicle;
         }
       }
+      let notifyResult = null;
+      if (d.status === 'confirmed' && prevStatus !== 'confirmed') {
+        notifyResult = await sendCustomerConfirmation(b);
+        b.customerNotified = !!notifyResult.sent;
+        if (notifyResult.sent) delete b.customerNotifyError;
+        else b.customerNotifyError = notifyResult.error || 'Not sent';
+      }
       await writeJson(BOOKINGS_PREFIX + b.id + '.json', b);
-      return json(200, { ok: true });
+      return json(200, {
+        ok: true,
+        customerNotified: !!b.customerNotified,
+        customerNotifyError: notifyResult && !notifyResult.sent ? b.customerNotifyError : ''
+      });
     }
 
     if (m && method === 'DELETE') {
@@ -397,6 +410,22 @@ async function handle(request) {
       if (process.env.VERCEL) waitUntil(work);
       else await work;
       return json(200, { ok: true });
+    }
+
+    m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/notify-customer$/.exec(p);
+    if (m && method === 'POST') {
+      const b = await readJson(BOOKINGS_PREFIX + m[1] + '.json', null);
+      if (!b) return json(404, { ok: false, error: 'Booking not found.' });
+      const notifyResult = await sendCustomerConfirmation(b);
+      b.customerNotified = !!notifyResult.sent;
+      if (notifyResult.sent) delete b.customerNotifyError;
+      else b.customerNotifyError = notifyResult.error || 'Not sent';
+      await writeJson(BOOKINGS_PREFIX + b.id + '.json', b);
+      return json(200, {
+        ok: true,
+        customerNotified: !!b.customerNotified,
+        customerNotifyError: b.customerNotifyError || ''
+      });
     }
 
     m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/files\/(aadhaar|licence|photo)$/.exec(p);

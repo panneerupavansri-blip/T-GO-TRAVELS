@@ -349,7 +349,12 @@ function queueAlert(id) {
 }
 
 function publicView(b) {                           // what the admin list shows (no file contents)
-  return Object.assign({}, b, { docs: Object.keys(b.docs || {}), notified: !!b.notified });
+  return Object.assign({}, b, {
+    docs: Object.keys(b.docs || {}),
+    notified: !!b.notified,
+    customerNotified: !!b.customerNotified,
+    customerNotifyError: b.customerNotifyError || ''
+  });
 }
 const maskAadhaar = a => 'XXXX XXXX ' + String(a || '').slice(-4);
 function vendorPublicView(v, includeFull) {
@@ -629,6 +634,7 @@ async function handle(req, res) {
       const b = bookings.find(x => x.id === m[1]);
       const d = await readJsonBody(req);
       if (!b) return send(res, 404, { ok: false, error: 'Booking not found.' });
+      const prevStatus = b.status;
       if (d.status !== undefined) {
         if (!STATUSES.includes(d.status)) return send(res, 400, { ok: false, error: 'Invalid status.' });
         b.status = d.status;
@@ -642,8 +648,20 @@ async function handle(req, res) {
           b.vendorPhone = v.phone; b.vendorName = v.name; b.vendorVehicle = v.vehicle;
         }
       }
+      let notifyResult = null;
+      if (d.status === 'confirmed' && prevStatus !== 'confirmed') {
+        const { sendCustomerConfirmation } = await import('../api/_lib/booking.mjs');
+        notifyResult = await sendCustomerConfirmation(b);
+        b.customerNotified = !!notifyResult.sent;
+        if (notifyResult.sent) delete b.customerNotifyError;
+        else b.customerNotifyError = notifyResult.error || 'Not sent';
+      }
       saveBookings();
-      return send(res, 200, { ok: true });
+      return send(res, 200, {
+        ok: true,
+        customerNotified: !!b.customerNotified,
+        customerNotifyError: notifyResult && !notifyResult.sent ? b.customerNotifyError : ''
+      });
     }
     if (m && req.method === 'DELETE') {
       const b = bookings.find(x => x.id === m[1]);
@@ -660,6 +678,22 @@ async function handle(req, res) {
       if (!b) return send(res, 404, { ok: false, error: 'Booking not found.' });
       queueAlert(b.id);
       return send(res, 200, { ok: true });
+    }
+    m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/notify-customer$/.exec(p);
+    if (m && req.method === 'POST') {
+      const b = bookings.find(x => x.id === m[1]);
+      if (!b) return send(res, 404, { ok: false, error: 'Booking not found.' });
+      const { sendCustomerConfirmation } = await import('../api/_lib/booking.mjs');
+      const notifyResult = await sendCustomerConfirmation(b);
+      b.customerNotified = !!notifyResult.sent;
+      if (notifyResult.sent) delete b.customerNotifyError;
+      else b.customerNotifyError = notifyResult.error || 'Not sent';
+      saveBookings();
+      return send(res, 200, {
+        ok: true,
+        customerNotified: !!b.customerNotified,
+        customerNotifyError: b.customerNotifyError || ''
+      });
     }
 
     m = /^\/api\/admin\/bookings\/(TGO-[A-Z0-9]{6})\/files\/(aadhaar|licence|photo)$/.exec(p);
